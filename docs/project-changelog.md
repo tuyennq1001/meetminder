@@ -6,6 +6,14 @@ Each release section is extracted automatically by `.github/workflows/release.ym
 
 Format: `## v<version> - <YYYY-MM-DD>` followed by content until the next `## v` heading.
 
+## v1.0.39 - 2026-12-01
+
+### Improved
+
+- **Transcript history**: Keep up to 10 successful transcript versions when re-transcribing, switch between versions in the Transcript tab, and export the selected version.
+- **Transcript status clarity**: Keep the saved transcript available after a failed re-transcription and distinguish it from the latest attempt status.
+- **Transcript tab label**: Rename the session detail tab from “Meeting Logs” to “Transcript”.
+
 ## v1.0.38 - 2026-12-01
 
 ### Fixed
