@@ -6,6 +6,12 @@ Each release section is extracted automatically by `.github/workflows/release.ym
 
 Format: `## v<version> - <YYYY-MM-DD>` followed by content until the next `## v` heading.
 
+## v1.0.38 - 2026-12-01
+
+### Fixed
+
+- **Re-transcription status**: Prevent an older in-flight Logs refresh from marking a successfully re-transcribed session as failed.
+
 ## v1.0.37 - 2026-11-28
 
 ### Fixed
