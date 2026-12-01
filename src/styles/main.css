@@ -7789,6 +7789,45 @@ body.expanded #library-panel { padding: 8px 6%; }
   overflow: hidden;
 }
 
+.transcript-version-control {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.transcript-version-control label {
+  color: var(--md-sys-color-on-surface-variant);
+  font-family: var(--menu-font-family);
+  font-size: var(--menu-font-size, 11px);
+  white-space: nowrap;
+}
+
+.transcript-version-select {
+  width: 270px;
+  max-width: 30vw;
+  min-width: 150px;
+  height: 30px;
+  padding: 3px 8px;
+  border: 1px solid var(--border-light, rgba(255, 255, 255, 0.16));
+  border-radius: 7px;
+  background: var(--md-sys-color-surface-container-high, #26292f);
+  color: var(--md-sys-color-on-surface, #f4f4f5);
+  font-family: var(--menu-font-family);
+  font-size: var(--menu-font-size, 11px);
+  text-overflow: ellipsis;
+}
+
+.transcript-version-select:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary, #d9b0de);
+  outline-offset: 1px;
+}
+
+#session-retranscript-status.is-error {
+  color: var(--md-sys-color-error, #fca5a5);
+}
+
 /* Immediate action tooltip for controls whose native title tooltip feels too
    slow. It is positioned at the viewport level so toolbar overflow cannot clip
    it, and it also appears on keyboard focus. */

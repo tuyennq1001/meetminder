@@ -484,6 +484,10 @@
           <div class="session-tab-subbar">
             <div class="session-tab-subbar-left">
               <button type="button" id="btn-session-retranscript" class="btn-primary small instant-tooltip" data-i18n-title="session.retranscriptTooltip"><svg class="session-action-icon retranscript-action-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M3 12h2l1.5-5 3 10 1.5-5h2l1.5-4 2 8 1.5-4H21"></path></svg><span data-i18n="session.retranscriptBtn">Tạo lại từ audio</span></button>
+              <div id="session-transcript-history-control" class="transcript-version-control" style="display:none">
+                <label for="session-transcript-version" data-i18n="session.transcriptVersionLabel">Transcript</label>
+                <select id="session-transcript-version" class="transcript-version-select" data-i18n-aria-label="session.transcriptVersionLabel" aria-label="Transcript version"></select>
+              </div>
               <button type="button" id="btn-session-edit-langs" class="btn-secondary small" data-i18n-title="session.editLangsTooltip" title="Sửa cặp ngôn ngữ nguồn → đích của Meeting Logs (mặc định: Nhật/Anh/Việt)"><span data-i18n="session.editLangsBtn">🌐 Cài đặt ngôn ngữ</span></button>
               <span id="session-retranscript-status" class="subbar-info" style="display:none"></span>
             </div>

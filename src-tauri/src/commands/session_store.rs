@@ -193,6 +193,8 @@ pub struct SessionData {
     pub target_lang: String,
     pub duration_sec: u64,
     pub chunks: Vec<Chunk>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub transcript_history: Vec<TranscriptVersion>,
     #[serde(default)]
     pub diagnostics: Vec<SessionDiagnostic>,
     #[serde(default)]
@@ -229,6 +231,15 @@ pub struct SessionData {
     pub transcript_status: Option<String>,
     #[serde(default)]
     pub transcript_error: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct TranscriptVersion {
+    pub transcribed_at: String,
+    pub engine: String,
+    pub source_lang: String,
+    pub target_lang: String,
+    pub chunks: Vec<Chunk>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -1991,26 +2002,54 @@ pub fn session_item_matches_metadata(item: &SessionListItem, q: &str, tag_match:
         })
 }
 
+fn apply_transcript_history_version(
+    mut data: SessionData,
+    version_index: Option<usize>,
+) -> Result<SessionData, String> {
+    if let Some(index) = version_index {
+        let version = data
+            .transcript_history
+            .get(index)
+            .ok_or_else(|| "Transcript history version not found".to_string())?;
+        data.chunks = version.chunks.clone();
+        data.engine = version.engine.clone();
+        data.source_lang = version.source_lang.clone();
+        data.target_lang = version.target_lang.clone();
+        data.retranscribed_at = Some(version.transcribed_at.clone());
+    }
+    Ok(data)
+}
+
 #[tauri::command]
-pub fn export_session_srt(app: AppHandle, id: String) -> Result<String, String> {
+pub fn export_session_srt(
+    app: AppHandle,
+    id: String,
+    version_index: Option<usize>,
+) -> Result<String, String> {
     validate_id(&id)?;
     let dir = sessions_dir(&app)?;
     let (_, json_path) = session_paths_for_read(&dir, &id);
     let json_str = fs::read_to_string(&json_path).map_err(|e| format!("Read failed: {}", e))?;
     let data: SessionData =
         serde_json::from_str(&json_str).map_err(|e| format!("Parse failed: {}", e))?;
+    let data = apply_transcript_history_version(data, version_index)?;
 
     Ok(build_session_srt(&data))
 }
 
 #[tauri::command]
-pub fn export_session_txt(app: AppHandle, id: String) -> Result<String, String> {
+pub fn export_session_txt(
+    app: AppHandle,
+    id: String,
+    version_index: Option<usize>,
+) -> Result<String, String> {
     validate_id(&id)?;
     let dir = sessions_dir(&app)?;
     let (_, json_path) = session_paths_for_read(&dir, &id);
     let json_str = fs::read_to_string(&json_path).map_err(|e| format!("Read failed: {}", e))?;
     let data: SessionData =
         serde_json::from_str(&json_str).map_err(|e| format!("Parse failed: {}", e))?;
+    let data = apply_transcript_history_version(data, version_index)?;
 
     Ok(build_session_txt(&data))
 }
@@ -4461,6 +4500,38 @@ fn has_transcript_translation(data: &SessionData) -> bool {
     !target.is_empty() && target != "none" && target != "off" && target != data.source_lang
 }
 
+const MAX_TRANSCRIPT_HISTORY: usize = 10;
+
+fn archive_current_transcript(data: &mut SessionData) {
+    if !data.chunks.iter().any(|chunk| !chunk.segments.is_empty()) {
+        return;
+    }
+
+    let first_chunk = data.chunks.first();
+    let version = TranscriptVersion {
+        transcribed_at: data
+            .retranscribed_at
+            .clone()
+            .or_else(|| data.ended_at.clone())
+            .unwrap_or_else(|| data.created_at.clone()),
+        engine: first_chunk
+            .map(|chunk| chunk.engine.clone())
+            .unwrap_or_else(|| data.engine.clone()),
+        source_lang: first_chunk
+            .map(|chunk| chunk.source_lang.clone())
+            .unwrap_or_else(|| data.source_lang.clone()),
+        target_lang: first_chunk
+            .map(|chunk| chunk.target_lang.clone())
+            .unwrap_or_else(|| data.target_lang.clone()),
+        chunks: data.chunks.clone(),
+    };
+    data.transcript_history.push(version);
+    if data.transcript_history.len() > MAX_TRANSCRIPT_HISTORY {
+        let excess = data.transcript_history.len() - MAX_TRANSCRIPT_HISTORY;
+        data.transcript_history.drain(0..excess);
+    }
+}
+
 fn save_retranscribed_session(
     app: &AppHandle,
     id: &str,
@@ -4481,6 +4552,7 @@ fn save_retranscribed_session(
     if let Some(duration) = duration_sec.filter(|value| value.is_finite() && *value > 0.0) {
         data.duration_sec = data.duration_sec.max(duration.ceil() as u64);
     }
+    archive_current_transcript(data);
     data.chunks = vec![Chunk {
         started_at: data.created_at.clone(),
         ended_at: data.ended_at.clone(),
@@ -5801,6 +5873,7 @@ pub async fn retranscribe_session_with_gemini(
         }
         all_segments.sort_by(|left, right| left.ts.cmp(&right.ts));
         data.duration_sec = data.duration_sec.max(duration_sec);
+        archive_current_transcript(&mut data);
         data.chunks = vec![Chunk {
             started_at: data.created_at.clone(),
             ended_at: data.ended_at.clone(),
@@ -6011,6 +6084,7 @@ pub async fn retranscribe_session_with_gemini(
         ),
         90,
     );
+    archive_current_transcript(&mut data);
     data.chunks = vec![Chunk {
         started_at: data.created_at.clone(),
         ended_at: data.ended_at.clone(),
@@ -6273,6 +6347,7 @@ pub async fn import_audio_session(
         source_lang: source_lang.clone(),
         target_lang: target_lang.clone(),
         duration_sec: duration_sec.ceil() as u64,
+        transcript_history: Vec::new(),
         diagnostics: Vec::new(),
         chunks: vec![Chunk {
             started_at: now.clone(),
@@ -6502,6 +6577,7 @@ async fn import_audio_session_legacy(
             source_lang: source_lang.clone(),
             target_lang: target_lang.clone(),
             duration_sec,
+            transcript_history: Vec::new(),
             diagnostics: Vec::new(),
             chunks: vec![Chunk {
                 started_at: now.clone(),
@@ -6790,6 +6866,7 @@ start_sec must be the approximate offset in seconds.";
         source_lang: source_lang.clone(),
         target_lang: target_lang.clone(),
         duration_sec,
+        transcript_history: Vec::new(),
         diagnostics: Vec::new(),
         chunks: vec![Chunk {
             started_at: now.clone(),
@@ -7453,6 +7530,7 @@ mod tests {
             source_lang: "ja".to_string(),
             target_lang: "vi".to_string(),
             duration_sec: 300,
+            transcript_history: Vec::new(),
             diagnostics: vec![SessionDiagnostic {
                 at: "2026-09-04T12:04:00Z".to_string(),
                 kind: "quota".to_string(),
@@ -7597,6 +7675,7 @@ mod tests {
             source_lang: "ja".to_string(),
             target_lang: "vi".to_string(),
             duration_sec: 10,
+            transcript_history: Vec::new(),
             diagnostics: Vec::new(),
             chunks: vec![Chunk {
                 started_at: "2026-09-05T00:00:00Z".to_string(),
@@ -7655,6 +7734,7 @@ mod tests {
             source_lang: "ja".to_string(),
             target_lang: "vi".to_string(),
             duration_sec: 10,
+            transcript_history: Vec::new(),
             diagnostics: Vec::new(),
             chunks: vec![Chunk {
                 started_at: "2026-09-05T00:00:00Z".to_string(),
