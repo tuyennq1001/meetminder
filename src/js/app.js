@@ -157,6 +157,7 @@ class App {
         this._sessionSearchOpener = null;
         this._sessionSearchScrollTop = 0;
         this._sessionReturnToSearch = false;
+        this._selectedTranscriptVersion = 'current';
         this._sessionSearchTargets = new Map();
         this._sessionAudioElement = null;
         this._sessionAudioId = null;
@@ -8261,6 +8262,9 @@ class App {
 
     async _setTranscriptStatus(id, status, error = null) {
         await persistTranscriptStatus({ sessions: this._cachedSessions || [], currentSessionJson: this._currentSessionJson, id, status, error, invoke });
+        if (this._currentViewedSession?.id === id && this._currentSessionJson) {
+            this._updateRetranscriptStatus(this._currentSessionJson);
+        }
         if (document.getElementById('sessions-list-panel')?.style.display !== 'none') {
             this._renderFilteredSessions();
         }
@@ -12298,6 +12302,10 @@ Hãy phân tích toàn bộ chuỗi cuộc họp trên và tạo một BẢN T�
             event.preventDefault(); document.getElementById('minutes-search')?.removeAttribute('hidden'); search?.focus(); search?.select();
         });
         document.getElementById('btn-session-edit-langs')?.addEventListener('click', () => this._handleEditSessionLangs());
+        document.getElementById('session-transcript-version')?.addEventListener('change', (event) => {
+            this._selectedTranscriptVersion = event.currentTarget.value || 'current';
+            if (this._currentSessionJson) this._renderSessionLogs(this._currentSessionJson);
+        });
         document.getElementById('btn-minutes-edit-save')?.addEventListener('click', () => this._toggleSessionTextEdit('minutes'));
         document.getElementById('btn-notes-edit-save')?.addEventListener('click', () => this._toggleSessionTextEdit('notes'));
         document.getElementById('btn-minutes-cancel-edit')?.addEventListener('click', () => this._discardSessionTextEdit('minutes'));
@@ -12739,6 +12747,8 @@ Hãy phân tích toàn bộ chuỗi cuộc họp trên và tạo một BẢN T�
         const btn = document.getElementById('btn-session-retranscript');
         const status = document.getElementById('session-retranscript-status');
         if (!status) return;
+        status.classList.remove('is-error');
+        status.title = '';
 
         // Nếu cuộc họp này ĐANG trong tiến trình Re-transcript
         if (this._activeRetranscribe && this._activeRetranscribe.id === json?.id) {
@@ -12773,6 +12783,17 @@ Hãy phân tích toàn bộ chuỗi cuộc họp trên và tạo một BẢN T�
         }
         status.classList.remove('is-running');
 
+        if (json?.transcript_status === 'failed') {
+            const hasSavedTranscript = (json.chunks || []).some(chunk => (chunk.segments || []).length > 0);
+            status.textContent = t(hasSavedTranscript
+                ? 'session.transcriptLastAttemptFailedWithTranscript'
+                : 'session.transcriptLastAttemptFailedWithoutTranscript');
+            status.title = json.transcript_error || status.textContent;
+            status.classList.add('is-error');
+            status.style.display = '';
+            return;
+        }
+
         if (!json?.retranscribed_at) {
             status.textContent = '';
             status.style.display = 'none';
@@ -12792,6 +12813,78 @@ Hãy phân tích toàn bộ chuỗi cuộc họp trên và tạo một BẢN T�
     _renderSessionLogs(json, { preserveScroll = false } = {}) {
         const container = document.getElementById('session-logs-editor-container');
         if (!container) return;
+
+        const transcriptHistory = Array.isArray(json?.transcript_history) ? json.transcript_history : [];
+        const historyControl = document.getElementById('session-transcript-history-control');
+        const historySelect = document.getElementById('session-transcript-version');
+        if (historyControl && historySelect) {
+            if (transcriptHistory.length) {
+                const formatVersionDate = (timestamp) => {
+                    if (!timestamp) return '—';
+                    const parsed = new Date(timestamp);
+                    return Number.isNaN(parsed.getTime()) ? timestamp : formatDateTime(parsed);
+                };
+                const formatEngine = (engine) => ({
+                    gemini: 'Gemini Live',
+                    'gemini-live-translate': 'Gemini Live Translate',
+                    gemini_live_translate: 'Gemini Live Translate',
+                    gemini_transcribe: 'Gemini Transcribe',
+                    openai: 'OpenAI',
+                    qwen: 'Qwen',
+                    soniox: 'Soniox',
+                    local: 'Local MLX',
+                    mlx: 'Local MLX',
+                }[engine] || String(engine || '—').replace(/[-_]/g, ' '));
+                const currentTimestamp = json.retranscribed_at || json.ended_at || json.created_at;
+                const currentEngine = json.chunks?.[0]?.engine || json.engine;
+                const options = [{
+                    key: 'current',
+                    label: t('session.transcriptVersionCurrent', {
+                        date: formatVersionDate(currentTimestamp),
+                        engine: formatEngine(currentEngine),
+                    }),
+                }];
+                for (let index = transcriptHistory.length - 1; index >= 0; index--) {
+                    const version = transcriptHistory[index];
+                    options.push({
+                        key: `history:${index}`,
+                        label: t('session.transcriptVersionPrevious', {
+                            date: formatVersionDate(version.transcribed_at),
+                            engine: formatEngine(version.engine),
+                        }),
+                    });
+                }
+                if (!options.some(option => option.key === this._selectedTranscriptVersion)) {
+                    this._selectedTranscriptVersion = 'current';
+                }
+                historySelect.innerHTML = options.map(option =>
+                    `<option value="${this._escAttr(option.key)}">${this._esc(option.label)}</option>`
+                ).join('');
+                historySelect.value = this._selectedTranscriptVersion;
+                historyControl.style.display = 'flex';
+            } else {
+                this._selectedTranscriptVersion = 'current';
+                historySelect.innerHTML = '';
+                historyControl.style.display = 'none';
+            }
+        }
+
+        let displayedJson = json;
+        const selectedHistoryMatch = String(this._selectedTranscriptVersion || 'current').match(/^history:(\d+)$/);
+        if (selectedHistoryMatch) {
+            const version = transcriptHistory[Number(selectedHistoryMatch[1])];
+            if (version) {
+                displayedJson = {
+                    ...json,
+                    chunks: version.chunks || [],
+                    engine: version.engine || json.engine,
+                    source_lang: version.source_lang || json.source_lang,
+                    target_lang: version.target_lang || json.target_lang,
+                    retranscribed_at: version.transcribed_at || json.retranscribed_at,
+                };
+            }
+        }
+        json = displayedJson;
 
         const scrollProgress = new Map();
         if (preserveScroll) {
@@ -13771,6 +13864,7 @@ Hãy phân tích toàn bộ chuỗi cuộc họp trên và tạo một BẢN T�
 
             this._setRetranscriptProgress('save', t('retranscript.progress.saving'), 89);
             if (this._currentViewedSession?.id === id) {
+                this._selectedTranscriptVersion = 'current';
                 this._renderSessionLogs(result.json);
                 this._currentSessionJson = result.json;
                 this._updateRetranscriptStatus(result.json);
@@ -15341,6 +15435,11 @@ Lưu ý: Văn phong trang trọng, chuẩn mực công việc, rõ ràng, gãy g
             if (duration) duration.textContent = this._formatPlayerTime(knownDuration);
         }
         this._currentViewedSession = { id, isLegacy };
+        this._selectedTranscriptVersion = 'current';
+        const transcriptHistoryControl = document.getElementById('session-transcript-history-control');
+        const transcriptHistorySelect = document.getElementById('session-transcript-version');
+        if (transcriptHistoryControl) transcriptHistoryControl.style.display = 'none';
+        if (transcriptHistorySelect) transcriptHistorySelect.innerHTML = '';
         this._sessionMinutesEditing = false;
         this._sessionNotesEditing = false;
         this._setSessionTextEditMode('minutes', false);
@@ -15577,7 +15676,9 @@ Lưu ý: Văn phong trang trọng, chuẩn mực công việc, rõ ràng, gãy g
         }
         try {
             const cmd = format === 'srt' ? 'export_session_srt' : 'export_session_txt';
-            const text = await invoke(cmd, { id: cur.id });
+            const selectedHistoryMatch = String(this._selectedTranscriptVersion || 'current').match(/^history:(\d+)$/);
+            const versionIndex = selectedHistoryMatch ? Number(selectedHistoryMatch[1]) : null;
+            const text = await invoke(cmd, { id: cur.id, versionIndex });
             const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
