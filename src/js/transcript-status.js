@@ -25,12 +25,19 @@ export async function persistTranscriptStatus({ sessions, currentSessionJson, id
     }
 }
 
-export function recoverInterruptedTranscriptStatuses(sessions, activeId, t, invoke) {
-    for (const session of sessions) {
-        if (session.transcript_status !== 'processing' || activeId === session.id) continue;
+export async function recoverInterruptedTranscriptStatuses(sessions, activeId, t, invoke) {
+    await Promise.all((sessions || []).map(async (session) => {
+        if (session.transcript_status !== 'processing' || activeId === session.id) return;
         session.transcript_status = 'failed';
         session.transcript_error = t('logsTable.transcript.interrupted');
-        invoke('update_session_transcript_status', { id: session.id, status: 'failed', error: session.transcript_error })
-            .catch(err => console.warn('[App] Could not persist interrupted transcript status:', err));
-    }
+        try {
+            await invoke('update_session_transcript_status', {
+                id: session.id,
+                status: 'failed',
+                error: session.transcript_error,
+            });
+        } catch (err) {
+            console.warn('[App] Could not persist interrupted transcript status:', err);
+        }
+    }));
 }

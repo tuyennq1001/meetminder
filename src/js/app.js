@@ -8184,9 +8184,13 @@ class App {
 
         try {
             await this._loadProjectRegistry();
+            // Capture this before the async list request. A retranscription can
+            // finish while list_sessions is in flight; the returned snapshot may
+            // still say "processing" even though the current session is complete.
+            const activeRetranscribeId = this._activeRetranscribe?.id;
             const sessions = await invoke('list_sessions');
             this._cachedSessions = sessions || [];
-            recoverInterruptedTranscriptStatuses(this._cachedSessions, this._activeRetranscribe?.id, t, invoke);
+            await recoverInterruptedTranscriptStatuses(this._cachedSessions, activeRetranscribeId, t, invoke);
             this._knownTagsScopeIndexCache = null;
             if (this._sessionAudioId && !this._cachedSessions.some(session => session.id === this._sessionAudioId)) {
                 this._stopSessionAudioPlayback();
