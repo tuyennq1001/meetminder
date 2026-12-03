@@ -1764,6 +1764,13 @@ class App {
             }
         });
 
+        document.getElementById('select-gemini-grouped-text-model')?.addEventListener('change', async () => {
+            await this._autoSaveSettingsFromForm();
+            if (this.isRunning && this._geminiLiveTranslationMode === 'batch') {
+                this._showToast(t('settings.engine.geminiGroupedModelNextStart'), 'info');
+            }
+        });
+
         document.getElementById('btn-add-gemini-glossary-entry')?.addEventListener('click', () => {
             const draft = this._readGeminiGlossaryDraft();
             draft.entries.push({ vi: '', ja: '' });
@@ -3121,6 +3128,13 @@ class App {
         if (selectGeminiLiveMode) {
             selectGeminiLiveMode.value = s.gemini_live_translation_mode === 'batch' ? 'batch' : 'direct';
         }
+        const selectGeminiGroupedTextModel = document.getElementById('select-gemini-grouped-text-model');
+        if (selectGeminiGroupedTextModel) {
+            const groupedTextModel = ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-flash-latest'].includes(s.gemini_grouped_text_model)
+                ? s.gemini_grouped_text_model
+                : 'gemini-4-hydrogen';
+            selectGeminiGroupedTextModel.value = groupedTextModel;
+        }
         const glossary = s.gemini_live_glossary && typeof s.gemini_live_glossary === 'object'
             ? s.gemini_live_glossary
             : { enabled: false, entries: [] };
@@ -3416,9 +3430,12 @@ class App {
             soniox_api_key: document.getElementById('input-api-key')?.value.trim() || '',
             openai_api_key: document.getElementById('input-openai-key')?.value.trim() || '',
             gemini_api_key: document.getElementById('input-gemini-key')?.value.trim() || '',
-            // Keep this compatibility field, but do not expose a selector
-            // while Live Translate has only one supported model.
+            // Direct Live Translate is fixed; grouped text translation has a
+            // separate user-selectable model preference below.
             gemini_model: 'auto',
+            gemini_grouped_text_model: document.getElementById('select-gemini-grouped-text-model')?.value
+                || settingsManager.get().gemini_grouped_text_model
+                || 'gemini-4-hydrogen',
             gemini_live_translation_mode: document.getElementById('select-gemini-live-translation-mode')?.value === 'batch'
                 ? 'batch'
                 : 'direct',
@@ -3861,10 +3878,14 @@ class App {
         if (sectionOpenAiKey) sectionOpenAiKey.style.display = isOpenAi ? '' : 'none';
         if (sectionGeminiKey) sectionGeminiKey.style.display = isGemini ? '' : 'none';
         if (sectionGeminiLiveMode) sectionGeminiLiveMode.style.display = isGemini ? '' : 'none';
+        const isGeminiGroupedMode = document.getElementById('select-gemini-live-translation-mode')?.value === 'batch';
+        const directModel = document.getElementById('gemini-live-direct-model');
+        const groupedModel = document.getElementById('gemini-live-grouped-model');
+        if (directModel) directModel.style.display = isGemini && !isGeminiGroupedMode ? '' : 'none';
+        if (groupedModel) groupedModel.style.display = isGemini && isGeminiGroupedMode ? '' : 'none';
         const glossaryPanel = document.getElementById('gemini-live-glossary-panel');
-        const liveModeSelect = document.getElementById('select-gemini-live-translation-mode');
         if (glossaryPanel) {
-            glossaryPanel.style.display = isGemini && liveModeSelect?.value === 'batch' ? '' : 'none';
+            glossaryPanel.style.display = isGemini ? '' : 'none';
         }
         if (sectionSonioxTiming) sectionSonioxTiming.style.display = isSoniox ? '' : 'none';
         if (sectionQwenKey) sectionQwenKey.style.display = isQwen ? '' : 'none';
@@ -4700,6 +4721,7 @@ class App {
                 sourceLanguage: settings.source_language || 'en',
                 targetLanguage: settings.target_language || 'ja',
                 model: settings.gemini_model || 'auto',
+                groupedTextModel: settings.gemini_grouped_text_model || 'gemini-4-hydrogen',
                 liveTranslationMode: this._geminiLiveTranslationMode,
                 liveGlossary: this._activeGeminiLiveGlossary || { enabled: false, entries: [] },
                 glossaryTranscriptionHintsEnabled: !this._geminiGlossaryTranscriptionHintsDisabled,

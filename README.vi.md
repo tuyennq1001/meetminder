@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-v1.0.39-blueviolet?style=flat-square" alt="Version 1.0.39">
+  <img src="https://img.shields.io/badge/version-v1.0.40-blueviolet?style=flat-square" alt="Version 1.0.40">
   <img src="https://img.shields.io/badge/built_with-Tauri_v2-24C8D8?logo=tauri&logoColor=white&style=flat-square" alt="Built with Tauri v2">
   <img src="https://img.shields.io/badge/backend-Rust_2021-DEA584?logo=rust&logoColor=white&style=flat-square" alt="Rust 2021">
   <img src="https://img.shields.io/badge/macOS-Apple_Silicon-black?logo=apple&logoColor=white&style=flat-square" alt="macOS">
@@ -44,7 +44,7 @@
 
 ---
 
-## ⬇️ Tải về bản cài đặt (v1.0.39)
+## ⬇️ Tải về bản cài đặt (v1.0.40)
 
 Tải phiên bản mới nhất từ trang [**GitHub Releases**](https://github.com/tuyennq1001/meetminder/releases/latest).
 
@@ -58,7 +58,7 @@ Trình cài đặt tải DMG đã ký dành cho Apple Silicon. Hiện Meet Minde
 
 | Hệ điều hành | Kiến trúc / Thiết bị | File cài đặt | Hướng dẫn |
 | :--- | :--- | :--- | :--- |
-| **macOS** | **Apple Silicon** (M1 / M2 / M3 / M4) | `Meet.Minder_1.0.39_aarch64.dmg` | [Hướng dẫn macOS](docs/installation_guide_vi.md) |
+| **macOS** | **Apple Silicon** (M1 / M2 / M3 / M4) | `Meet.Minder_1.0.40_aarch64.dmg` | [Hướng dẫn macOS](docs/installation_guide_vi.md) |
 
 ---
 
@@ -71,7 +71,7 @@ Trình cài đặt tải DMG đã ký dành cho Apple Silicon. Hiện Meet Minde
 #### 🥇 1. Google Gemini Multimodal Live API (Khuyên dùng hàng đầu)
 - **Hoàn toàn miễn phí qua Google AI Studio**: Hạn ngạch gói Free Tier rất lớn, đáp ứng thoải mái nhu cầu họp hàng ngày mà không cần thẻ tín dụng.
 - **Truyền nhận âm thanh 2 chiều thời gian thực**: Kết nối WebSocket trực tiếp stream luồng PCM audio, dịch câu thoại với độ trễ cực thấp.
-- **Tự động quét & chọn model tối ưu**: Tự động phát hiện và kết nối với model tốt nhất (`gemini-2.0-flash`, `gemini-2.5-flash`).
+- **Các chế độ dịch Gemini Live**: Dịch trực tiếp dùng Gemini 4 Live Translate. Dịch theo nhóm chép lời trước rồi dịch tối đa 6 câu bằng Gemini 4 Hydrogen, Gemini 3.8 Flash hoặc Gemini Flash Latest.
 - **Tạo biên bản họp cực đỉnh**: Khả năng phân tích ngữ cảnh xuất sắc, trích xuất mục tiêu, quyết định trọng tâm (Key Decisions) và việc cần làm (Action Items).
 
 #### 🥈 2. Local MLX Pipeline (Ngoại tuyến 100% trên Apple Silicon)
@@ -95,7 +95,7 @@ Trình cài đặt tải DMG đã ký dành cho Apple Silicon. Hiện Meet Minde
 | **Chạy Ngoại tuyến (Offline)** | Cần Internet | **Có (100% Offline)**| Cần Internet | Cần Internet | Cần Internet |
 | **Tạo Biên bản họp (Minutes)** | **Xuất sắc (AI Agent)**| Cơ bản | Hỗ trợ qua Gemini | Tốt | Không hỗ trợ |
 | **Chế độ Gemini Live** | Dịch trực tiếp hoặc gom tối đa 6 câu để dịch text | — | — | — | — |
-| **Bảng thuật ngữ dùng chung** | Ánh xạ tên Việt ↔ Nhật trong chế độ dịch theo nhóm | — | — | — | — |
+| **Bảng thuật ngữ dùng chung** | Hỗ trợ cặp thuật ngữ Việt ↔ Nhật trong cả dịch trực tiếp và dịch theo nhóm | — | — | — | — |
 | **Mức độ Riêng tư** | Trực tiếp ➔ Google | **Cực đại (Nội bộ)** | Trực tiếp ➔ Soniox | Trực tiếp ➔ OpenAI | Trực tiếp ➔ Alibaba |
 | **Hỗ trợ thiết bị** | macOS & Windows | Apple Silicon (M1–M4) | macOS & Windows | macOS & Windows | macOS & Windows |
 

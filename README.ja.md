@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-v1.0.39-blueviolet?style=flat-square" alt="Version 1.0.39">
+  <img src="https://img.shields.io/badge/version-v1.0.40-blueviolet?style=flat-square" alt="Version 1.0.40">
   <img src="https://img.shields.io/badge/built_with-Tauri_v2-24C8D8?logo=tauri&logoColor=white&style=flat-square" alt="Built with Tauri v2">
   <img src="https://img.shields.io/badge/backend-Rust_2021-DEA584?logo=rust&logoColor=white&style=flat-square" alt="Rust 2021">
   <img src="https://img.shields.io/badge/macOS-Apple_Silicon-black?logo=apple&logoColor=white&style=flat-square" alt="macOS">
@@ -44,13 +44,13 @@
 
 ---
 
-## ⬇️ ダウンロード (v1.0.39)
+## ⬇️ ダウンロード (v1.0.40)
 
 Apple Silicon搭載Mac向けの最新インストーラーは [**GitHub Releases**](https://github.com/tuyennq1001/meetminder/releases/latest) からダウンロードできます。
 
 | OS | アーキテクチャ / 対象端末 | インストーラー | ガイド |
 | :--- | :--- | :--- | :--- |
-| **macOS** | **Apple Silicon** (M1 / M2 / M3 / M4) | `Meet.Minder_1.0.39_aarch64.dmg` | [macOS インストール手順](docs/installation_guide_ja.md) |
+| **macOS** | **Apple Silicon** (M1 / M2 / M3 / M4) | `Meet.Minder_1.0.40_aarch64.dmg` | [macOS インストール手順](docs/installation_guide_ja.md) |
 
 ---
 
@@ -63,7 +63,7 @@ Apple Silicon搭載Mac向けの最新インストーラーは [**GitHub Releases
 #### 🥇 1. Google Gemini Multimodal Live API（推奨・最優先）
 - **Google AI Studioで完全無料**: クレジットカード不要の充実したFree Tier枠により、日々の通常業務会議を無料でカバー可能。
 - **リアルタイム双方向ストリーミング**: WebSocketによるPCMリニア音声の直接ストリーミングで、超低遅延の翻訳を実現。
-- **自動モデル探索**: 利用可能な最適モデル（`gemini-2.0-flash`、`gemini-2.5-flash`）を自動検出し接続。
+- **Gemini Live の翻訳モード**: 直接翻訳では Gemini 4 Live Translate を使用します。グループ翻訳では文字起こし後、最大6文ずつ Gemini 4 Hydrogen、Gemini 3.8 Flash、Gemini Flash Latest から選んだテキストモデルで翻訳します。
 - **高精度な自動議事録生成**: 会議の目的、決定事項、アクションアイテムを的確に抽出。
 
 #### 🥈 2. ローカル MLX パイプライン（Apple Silicon 完全オフライン）
@@ -87,7 +87,7 @@ Apple Silicon搭載Mac向けの最新インストーラーは [**GitHub Releases
 | **オフライン動作** | インターネット必須 | **可能 (100% Offline)**| インターネット必須 | インターネット必須 | インターネット必須 |
 | **AI自動議事録** | **極めて優秀** | 基本的 | Gemini経由 | 良好 | 非対応 |
 | **Gemini Live の翻訳モード** | 直接翻訳 / 最大6文をまとめたテキスト翻訳 | — | — | — | — |
-| **共通用語集** | グループ翻訳でベトナム語 ↔ 日本語の名前に対応 | — | — | — | — |
+| **共通用語集** | 直接翻訳とグループ翻訳の両方でベトナム語 ↔ 日本語の用語に対応 | — | — | — | — |
 | **プライバシー** | 端末 ➔ Google 直接 | **最高 (端末完結)** | 端末 ➔ Soniox 直接 | 端末 ➔ OpenAI 直接 | 端末 ➔ Alibaba |
 | **対応環境** | macOS & Windows | Apple Silicon (M1–M4) | macOS & Windows | macOS & Windows | macOS & Windows |
 

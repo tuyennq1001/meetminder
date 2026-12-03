@@ -99,6 +99,9 @@ pub struct Settings {
     /// Gemini Live translation strategy: "direct" | "batch"
     #[serde(default = "default_gemini_live_translation_mode")]
     pub gemini_live_translation_mode: String,
+    /// Text model preference for Gemini Live grouped translation.
+    #[serde(default = "default_gemini_grouped_text_model")]
+    pub gemini_grouped_text_model: String,
     /// Optional app-wide term mappings for Gemini Live grouped translation.
     #[serde(default, deserialize_with = "deserialize_gemini_live_glossary")]
     pub gemini_live_glossary: GeminiLiveGlossarySettings,
@@ -311,6 +314,7 @@ impl Default for Settings {
             gemini_api_key: String::new(),
             gemini_model: "auto".to_string(),
             gemini_live_translation_mode: default_gemini_live_translation_mode(),
+            gemini_grouped_text_model: default_gemini_grouped_text_model(),
             gemini_live_glossary: GeminiLiveGlossarySettings::default(),
             qwen_api_key: String::new(),
             source_language: "en".to_string(),
@@ -490,6 +494,10 @@ fn default_gemini_live_translation_mode() -> String {
     "direct".to_string()
 }
 
+fn default_gemini_grouped_text_model() -> String {
+    "gemini-4-hydrogen".to_string()
+}
+
 fn default_transcript_engine() -> String {
     "gemini_live_translate".to_string()
 }
@@ -568,10 +576,15 @@ fn normalize_loaded_settings(mut settings: Settings) -> Settings {
     {
         settings.target_language = "ja".to_string();
     }
-    // Live Translate currently has one supported model. Normalize legacy
-    // explicit/experimental selections to Auto so the compatibility field
-    // cannot preserve a misleading UI choice.
+    // Direct Live Translate uses one fixed model. Keep its compatibility field
+    // on Auto; grouped text model preference is stored separately below.
     settings.gemini_model = "auto".to_string();
+    if !matches!(
+        settings.gemini_grouped_text_model.as_str(),
+        "gemini-4-hydrogen" | "gemini-3.8-flash" | "gemini-flash-latest"
+    ) {
+        settings.gemini_grouped_text_model = default_gemini_grouped_text_model();
+    }
     if settings.gemini_live_translation_mode != "direct"
         && settings.gemini_live_translation_mode != "batch"
     {
