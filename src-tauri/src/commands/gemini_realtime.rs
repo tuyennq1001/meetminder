@@ -1,6 +1,6 @@
 // Gemini Live realtime translation provider — backend WebSocket bridge.
 //
-// Uses Google Gemini Multimodal Live API (gemini-3.5-transcribe-live + fast translation):
+// Uses Google Gemini Live API for realtime transcription and speech translation.
 // wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key={API_KEY}
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
@@ -18,7 +18,7 @@ use tokio_tungstenite::{connect_async, tungstenite::Message};
 
 const GEMINI_LIVE_WS_HOST: &str = "generativelanguage.googleapis.com";
 const AUTO_GEMINI_MODEL: &str = "auto";
-const LIVE_TRANSLATE_MODEL: &str = "models/gemini-3.5-live-translate-preview";
+const LIVE_TRANSLATE_MODEL: &str = "models/gemini-4-live-translate";
 const FALLBACK_TRANSCRIBE_MODEL: &str = "models/gemini-3.5-transcribe-live";
 const DEFAULT_GEMINI_MODEL: &str = LIVE_TRANSLATE_MODEL;
 const TRANSLATION_DRAIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
@@ -3159,6 +3159,10 @@ mod tests {
         let parsed: serde_json::Value = serde_json::from_str(&build_setup_message(&cfg)).unwrap();
 
         assert_eq!(parsed["setup"]["model"], LIVE_TRANSLATE_MODEL);
+        assert_eq!(
+            parsed["setup"]["model"],
+            "models/gemini-4-live-translate"
+        );
         assert_eq!(
             parsed["setup"]["generationConfig"]["responseModalities"][0],
             "AUDIO"
