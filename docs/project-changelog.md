@@ -6,6 +6,13 @@ Each release section is extracted automatically by `.github/workflows/release.ym
 
 Format: `## v<version> - <YYYY-MM-DD>` followed by content until the next `## v` heading.
 
+## v1.0.40 - 2026-12-03
+
+### Improved
+
+- **Gemini Live model choices**: Choose Gemini 4 Hydrogen, lower-cost Gemini 3.8 Flash, or Gemini Flash Latest for grouped translation. The settings show the model used by the selected translation mode.
+- **Shared glossary in both Gemini Live modes**: Apply complete Vietnamese ↔ Japanese glossary pairs as translation guidance during direct translation, while grouped translation uses terms as recognition hints and preserves target spellings.
+
 ## v1.0.39 - 2026-12-01
 
 ### Improved

@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-v1.0.39-blueviolet?style=flat-square" alt="Version 1.0.39">
+  <img src="https://img.shields.io/badge/version-v1.0.40-blueviolet?style=flat-square" alt="Version 1.0.40">
   <img src="https://img.shields.io/badge/built_with-Tauri_v2-24C8D8?logo=tauri&logoColor=white&style=flat-square" alt="Built with Tauri v2">
   <img src="https://img.shields.io/badge/backend-Rust_2021-DEA584?logo=rust&logoColor=white&style=flat-square" alt="Rust 2021">
   <img src="https://img.shields.io/badge/macOS-Apple_Silicon-black?logo=apple&logoColor=white&style=flat-square" alt="macOS">
@@ -44,7 +44,7 @@ It seamlessly unifies **dual-channel system audio & microphone capture**, **real
 
 ---
 
-## ⬇️ Downloads (v1.0.39)
+## ⬇️ Downloads (v1.0.40)
 
 Download pre-built installers directly from [**GitHub Releases**](https://github.com/tuyennq1001/meetminder/releases/latest).
 
@@ -58,7 +58,7 @@ The installer downloads the signed Apple Silicon DMG. Meet Minder releases are c
 
 | Operating System | Architecture / Devices | Installer Package | Guide |
 | :--- | :--- | :--- | :--- |
-| **macOS** | **Apple Silicon** (M1 / M2 / M3 / M4) | `Meet.Minder_1.0.39_aarch64.dmg` | [macOS Installation Guide](docs/installation_guide.md) |
+| **macOS** | **Apple Silicon** (M1 / M2 / M3 / M4) | `Meet.Minder_1.0.40_aarch64.dmg` | [macOS Installation Guide](docs/installation_guide.md) |
 
 ---
 
@@ -71,7 +71,7 @@ The installer downloads the signed Apple Silicon DMG. Meet Minder releases are c
 #### 🥇 1. Google Gemini Multimodal Live API (Recommended Primary)
 - **Completely Free via Google AI Studio**: Generous free tier quotas cover daily business meetings without requiring a paid subscription.
 - **Real-time 2-way Streaming**: Direct WebSocket connection streaming linear PCM audio with sub-second translation feedback.
-- **Dynamic Model Discovery**: Automatically discovers and utilizes the optimal available model (`gemini-2.0-flash`, `gemini-2.5-flash`).
+- **Gemini Live translation modes**: Direct translation uses Gemini 4 Live Translate. Grouped translation transcribes first and translates up to 6 sentences with Gemini 4 Hydrogen, Gemini 3.8 Flash, or Gemini Flash Latest.
 - **Superior Meeting Minutes**: Outstanding synthesis capabilities extracting goals, discussions, decisions, and action items.
 
 #### 🥈 2. Local MLX Pipeline (100% Offline on Apple Silicon)
@@ -95,7 +95,7 @@ The installer downloads the signed Apple Silicon DMG. Meet Minder releases are c
 | **Offline Operation** | Internet required | **Yes (100% Offline)**| Internet required | Internet required | Internet required |
 | **AI Meeting Minutes** | **Outstanding (Native)**| Basic | Via Gemini | Good | Not supported |
 | **Gemini Live mode** | Direct or grouped text translation (up to 6 sentences) | — | — | — | — |
-| **Shared glossary** | Vietnamese ↔ Japanese name mappings in grouped mode | — | — | — | — |
+| **Shared glossary** | Vietnamese ↔ Japanese glossary supported in direct and grouped modes | — | — | — | — |
 | **Privacy Rating** | Direct to Google | **Maximum (Local-only)**| Direct to Soniox | Direct to OpenAI | Direct to Alibaba |
 | **Platform Support** | macOS & Windows | Apple Silicon (M1–M4) | macOS & Windows | macOS & Windows | macOS & Windows |
 
