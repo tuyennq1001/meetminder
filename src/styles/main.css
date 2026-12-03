@@ -1675,6 +1675,29 @@ body:not(.activity-live) .header-divider {
   margin-bottom: 8px;
 }
 
+.gemini-live-settings-subsection {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.gemini-live-settings-subsection > .settings-section-title {
+  margin: 0 0 12px;
+}
+
+.gemini-live-model-settings {
+  margin-top: 14px;
+}
+
+.gemini-live-model-field + .gemini-live-model-field {
+  margin-top: 12px;
+}
+
+.gemini-live-model-field > .field-label {
+  display: block;
+  margin-bottom: 5px;
+}
+
 .gemini-live-glossary-panel {
   margin-top: 14px;
   padding-top: 14px;
