@@ -2455,14 +2455,23 @@ const GEMINI_AUDIO_TRANSCRIPT_MODELS: &[&str] = &[
 // Eight-minute parts leave time for setup and the final transcript drain.
 const GEMINI_LIVE_CHUNK_SECONDS: u64 = 8 * 60;
 const GEMINI_LIVE_CHUNK_THRESHOLD_SECONDS: u64 = GEMINI_LIVE_CHUNK_SECONDS;
-// Gemini audio input is metered as tokens. The free-tier error shown by the
-// app caps this model at 10,000 input tokens; at roughly 25 audio tokens/sec,
-// two-minute chunks leave a generous margin for request overhead and avoid a
-// predictable 429 on otherwise valid recordings.
-#[allow(dead_code)]
-const GEMINI_TRANSCRIBE_CHUNK_SECONDS: u64 = 2 * 60;
-#[allow(dead_code)]
-const GEMINI_TRANSCRIBE_CHUNK_THRESHOLD_SECONDS: u64 = GEMINI_TRANSCRIBE_CHUNK_SECONDS;
+// Gemini Transcribe 1 raises the Free Tier ceiling to 100,000 TPM (vs ~10,000
+// input tokens on 3.5) and supports up to 15 minutes per request with speaker
+// diarization enabled (or 8 hours without diarization). 10-minute chunks keep
+// diarization active while reducing upload/request count by 5x.
+const GEMINI_TRANSCRIBE_MODELS: &[&str] = &["gemini-transcribe-1", "gemini-3.5-transcribe"];
+const GEMINI_TRANSCRIBE_TRANSLATE_MODELS: &[&str] = &[
+    "gemini-4-hydrogen",
+    "gemini-3.1-flash-lite",
+    "gemini-3.5-flash-lite",
+    "gemini-2.5-flash-lite",
+    "gemini-3.8-flash",
+    "gemini-3.5-flash",
+    "gemini-flash-latest",
+];
+const GEMINI_TRANSCRIBE_CHUNK_SECONDS: u64 = 10 * 60;
+const GEMINI_TRANSCRIBE_CHUNK_THRESHOLD_SECONDS: u64 = 12 * 60;
+const GEMINI_TRANSCRIBE_MAX_RETRY_WAIT_SECS: u64 = 65;
 // Free Tier quotas are shared by every request in the project. Sending two
 // ten-minute audio chunks at once creates a burst of audio tokens and makes a
 // temporary 429/503 much more likely, so process chunks one at a time.
@@ -4627,7 +4636,59 @@ fn should_retry_gemini_audio_generation(
         && attempt + 1 < GEMINI_AUDIO_GENERATION_MAX_ATTEMPTS
 }
 
-#[allow(dead_code)]
+fn is_daily_quota_exhausted(body: &str) -> bool {
+    let lower = body.to_ascii_lowercase();
+    lower.contains("perday")
+        || lower.contains("per_day")
+        || lower.contains("requests_per_model_per_day")
+        || lower.contains("rpd")
+}
+
+fn parse_gemini_retry_after_secs(headers: &reqwest::header::HeaderMap, body: &str) -> Option<u64> {
+    if let Some(secs) = headers
+        .get(reqwest::header::RETRY_AFTER)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|raw| raw.trim().parse::<f64>().ok())
+        .filter(|secs| secs.is_finite() && *secs > 0.0)
+    {
+        return Some(secs.ceil() as u64);
+    }
+    if let Ok(json) = serde_json::from_str::<Value>(body) {
+        if let Some(details) = json
+            .get("error")
+            .and_then(|err| err.get("details"))
+            .and_then(Value::as_array)
+        {
+            for detail in details {
+                if let Some(delay) = detail.get("retryDelay").and_then(Value::as_str) {
+                    if let Some(secs) = parse_audio_offset_seconds(delay) {
+                        return Some(secs.ceil().max(1.0) as u64);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+async fn sleep_with_cancel(
+    duration: std::time::Duration,
+    cancel_flag: &std::sync::Arc<std::sync::atomic::AtomicBool>,
+) -> Result<(), String> {
+    let deadline = tokio::time::Instant::now() + duration;
+    loop {
+        if cancel_flag.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err("Quá trình Re-transcript đã bị hủy".into());
+        }
+        let now = tokio::time::Instant::now();
+        if now >= deadline {
+            return Ok(());
+        }
+        let step = (deadline - now).min(std::time::Duration::from_millis(500));
+        tokio::time::sleep(step).await;
+    }
+}
+
 fn is_hard_free_tier_input_quota(status: reqwest::StatusCode, body: &str) -> bool {
     status == reqwest::StatusCode::TOO_MANY_REQUESTS
         && body
@@ -4817,7 +4878,6 @@ fn parse_gemini_transcribe_segments(body: &Value, source_lang: &str) -> Vec<Segm
     segments
 }
 
-#[allow(dead_code)]
 async fn generate_gemini_transcribe_segments(
     client: &reqwest::Client,
     api_key: &str,
@@ -4831,66 +4891,96 @@ async fn generate_gemini_transcribe_segments(
     if let Some(code) = gemini_bcp47_code(source_lang) {
         language_codes.push(code);
     }
-    for attempt in 0..4_u32 {
-        if cancel_flag.load(std::sync::atomic::Ordering::SeqCst) {
-            return Err("Quá trình Re-transcript đã bị hủy".into());
-        }
-        let response = client
-            .post("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-transcribe:generateContent")
-            .header("x-goog-api-key", api_key.trim())
-            .json(&serde_json::json!({
-                "contents": [{ "parts": [
-                    { "fileData": { "mimeType": mime_type, "fileUri": file_uri } }
-                ] }],
-                "generationConfig": {
-                    "audioTranscriptionConfig": {
-                        "languageCodes": language_codes,
-                        "diarization": true,
-                        "wordTimestamp": true,
-                        "mode": "VERBATIM"
+    'models: for model in GEMINI_TRANSCRIBE_MODELS {
+        let url = format!(
+            "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent",
+            model
+        );
+        for attempt in 0..4_u32 {
+            if cancel_flag.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err("Quá trình Re-transcript đã bị hủy".into());
+            }
+            let response = client
+                .post(&url)
+                .header("x-goog-api-key", api_key.trim())
+                .json(&serde_json::json!({
+                    "contents": [{ "parts": [
+                        { "fileData": { "mimeType": mime_type, "fileUri": file_uri } }
+                    ] }],
+                    "generationConfig": {
+                        "audioTranscriptionConfig": {
+                            "languageCodes": language_codes,
+                            "diarization": true,
+                            "wordTimestamp": true,
+                            "mode": "VERBATIM"
+                        }
+                    }
+                }))
+                .send()
+                .await;
+            match response {
+                Ok(response) if response.status().is_success() => {
+                    let body: Value = response
+                        .json()
+                        .await
+                        .map_err(|e| format!("Read Gemini Transcribe response failed: {}", e))?;
+                    let segments = parse_gemini_transcribe_segments(&body, source_lang);
+                    if !segments.is_empty() {
+                        return Ok(segments);
+                    }
+                    last_error = Some(format!("{} returned an empty transcript", model));
+                    continue 'models;
+                }
+                Ok(response) => {
+                    let status = response.status();
+                    let headers = response.headers().clone();
+                    let body = response.text().await.unwrap_or_default();
+                    let message = gemini_quota_aware_error(status, &body);
+                    last_error = Some(format!("{}: {}", model, message));
+
+                    if status == reqwest::StatusCode::TOO_MANY_REQUESTS
+                        && !is_daily_quota_exhausted(&body)
+                    {
+                        if let Some(wait_secs) = parse_gemini_retry_after_secs(&headers, &body)
+                            .filter(|secs| *secs <= GEMINI_TRANSCRIBE_MAX_RETRY_WAIT_SECS)
+                        {
+                            if attempt < 3 {
+                                sleep_with_cancel(
+                                    std::time::Duration::from_secs(wait_secs.saturating_add(1)),
+                                    cancel_flag,
+                                )
+                                .await?;
+                                continue;
+                            }
+                        }
+                    }
+
+                    if status == reqwest::StatusCode::NOT_FOUND
+                        || status == reqwest::StatusCode::TOO_MANY_REQUESTS
+                        || is_hard_free_tier_input_quota(status, &body)
+                    {
+                        continue 'models;
+                    }
+                    if !is_retryable_gemini_status(status) {
+                        return Err(message);
+                    }
+                    if attempt == 3 {
+                        continue 'models;
                     }
                 }
-            }))
-            .send()
-            .await;
-        match response {
-            Ok(response) if response.status().is_success() => {
-                let body: Value = response
-                    .json()
-                    .await
-                    .map_err(|e| format!("Read Gemini Transcribe response failed: {}", e))?;
-                let segments = parse_gemini_transcribe_segments(&body, source_lang);
-                if !segments.is_empty() {
-                    return Ok(segments);
-                }
-                last_error = Some("Gemini Transcribe returned an empty transcript".to_string());
-            }
-            Ok(response) => {
-                let status = response.status();
-                let body = response.text().await.unwrap_or_default();
-                let message = gemini_quota_aware_error(status, &body);
-                last_error = Some(message.clone());
-                // A free-tier input-token quota is not fixed by an immediate
-                // retry. Return once so the UI can recommend Local MLX.
-                if is_hard_free_tier_input_quota(status, &body)
-                    || !is_retryable_gemini_status(status)
-                    || attempt == 3
-                {
-                    return Err(message);
+                Err(error) => {
+                    let message = format!(
+                        "Call Gemini Transcribe failed: {}",
+                        gemini_transport_error(&error)
+                    );
+                    last_error = Some(message);
+                    if attempt == 3 {
+                        continue 'models;
+                    }
                 }
             }
-            Err(error) => {
-                let message = format!(
-                    "Call Gemini Transcribe failed: {}",
-                    gemini_transport_error(&error)
-                );
-                last_error = Some(message.clone());
-                if attempt == 3 {
-                    return Err(message);
-                }
-            }
+            sleep_with_cancel(retry_delay(attempt), cancel_flag).await?;
         }
-        tokio::time::sleep(retry_delay(attempt)).await;
     }
     Err(last_error.unwrap_or_else(|| "Gemini Transcribe failed".into()))
 }
@@ -4932,7 +5022,6 @@ fn parse_gemini_translations(text: &str) -> Result<Vec<String>, String> {
     Ok(translations)
 }
 
-#[allow(dead_code)]
 async fn translate_transcript_segments_with_gemini(
     client: &reqwest::Client,
     api_key: &str,
@@ -4958,65 +5047,79 @@ async fn translate_transcript_segments_with_gemini(
         );
         let mut last_error = None;
         let translations = 'request: {
-            for attempt in 0..4_u32 {
-                if cancel_flag.load(std::sync::atomic::Ordering::SeqCst) {
-                    return Err("Quá trình Re-transcript đã bị hủy".into());
+            'models: for model in GEMINI_TRANSCRIBE_TRANSLATE_MODELS {
+                let url = format!(
+                    "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent",
+                    model
+                );
+                for attempt in 0..3_u32 {
+                    if cancel_flag.load(std::sync::atomic::Ordering::SeqCst) {
+                        return Err("Quá trình Re-transcript đã bị hủy".into());
+                    }
+                    let response = client
+                        .post(&url)
+                        .header("x-goog-api-key", api_key.trim())
+                        .json(&serde_json::json!({
+                            "contents": [{ "parts": [{ "text": prompt }] }],
+                            "generationConfig": {
+                                "temperature": 0.1,
+                                "maxOutputTokens": 8192,
+                                "responseMimeType": "application/json"
+                            }
+                        }))
+                        .send()
+                        .await;
+                    match response {
+                        Ok(response) if response.status().is_success() => {
+                            let body: Value = response
+                                .json()
+                                .await
+                                .map_err(|e| format!("Read Gemini translation failed: {}", e))?;
+                            let text = extract_gemini_candidate_text(&body)
+                                .ok_or("Gemini returned an empty translation")?;
+                            let parsed = parse_gemini_translations(&text)?;
+                            if parsed.len() != end - start {
+                                last_error = Some(format!(
+                                    "{} returned {} translations for {} transcript segments",
+                                    model,
+                                    parsed.len(),
+                                    end - start
+                                ));
+                                continue 'models;
+                            }
+                            break 'request parsed;
+                        }
+                        Ok(response) => {
+                            let status = response.status();
+                            let body = response.text().await.unwrap_or_default();
+                            let message = gemini_quota_aware_error(status, &body);
+                            last_error = Some(format!("{}: {}", model, message));
+                            if status == reqwest::StatusCode::NOT_FOUND
+                                || status == reqwest::StatusCode::TOO_MANY_REQUESTS
+                                || is_hard_free_tier_input_quota(status, &body)
+                            {
+                                continue 'models;
+                            }
+                            if !is_retryable_gemini_status(status) {
+                                return Err(message);
+                            }
+                            if attempt == 2 {
+                                continue 'models;
+                            }
+                        }
+                        Err(error) => {
+                            let message = format!(
+                                "Call Gemini translation failed: {}",
+                                gemini_transport_error(&error)
+                            );
+                            last_error = Some(message);
+                            if attempt == 2 {
+                                continue 'models;
+                            }
+                        }
+                    }
+                    sleep_with_cancel(retry_delay(attempt), cancel_flag).await?;
                 }
-                let response = client
-                    .post("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent")
-                    .header("x-goog-api-key", api_key.trim())
-                    .json(&serde_json::json!({
-                        "contents": [{ "parts": [{ "text": prompt }] }],
-                        "generationConfig": {
-                            "temperature": 0.1,
-                            "maxOutputTokens": 8192,
-                            "responseMimeType": "application/json"
-                        }
-                    }))
-                    .send()
-                    .await;
-                match response {
-                    Ok(response) if response.status().is_success() => {
-                        let body: Value = response
-                            .json()
-                            .await
-                            .map_err(|e| format!("Read Gemini translation failed: {}", e))?;
-                        let text = extract_gemini_candidate_text(&body)
-                            .ok_or("Gemini returned an empty translation")?;
-                        let parsed = parse_gemini_translations(&text)?;
-                        if parsed.len() != end - start {
-                            return Err(format!(
-                                "Gemini returned {} translations for {} transcript segments",
-                                parsed.len(),
-                                end - start
-                            ));
-                        }
-                        break 'request parsed;
-                    }
-                    Ok(response) => {
-                        let status = response.status();
-                        let body = response.text().await.unwrap_or_default();
-                        let message = gemini_quota_aware_error(status, &body);
-                        last_error = Some(message.clone());
-                        if is_hard_free_tier_input_quota(status, &body)
-                            || !is_retryable_gemini_status(status)
-                            || attempt == 3
-                        {
-                            return Err(message);
-                        }
-                    }
-                    Err(error) => {
-                        let message = format!(
-                            "Call Gemini translation failed: {}",
-                            gemini_transport_error(&error)
-                        );
-                        last_error = Some(message.clone());
-                        if attempt == 3 {
-                            return Err(message);
-                        }
-                    }
-                }
-                tokio::time::sleep(retry_delay(attempt)).await;
             }
             return Err(last_error.unwrap_or_else(|| "Gemini translation failed".into()));
         };
@@ -5236,7 +5339,7 @@ async fn retranscribe_session_with_gemini_transcribe(
         &app,
         &id,
         "upload",
-        "Đang chuẩn bị audio cho Gemini 3.5 Transcribe...",
+        "Đang chuẩn bị audio cho Gemini Transcribe...",
         10,
     );
     let client = reqwest::Client::builder()
@@ -5265,7 +5368,7 @@ async fn retranscribe_session_with_gemini_transcribe(
                 &id,
                 "transcribe",
                 &format!(
-                    "Gemini 3.5 Transcribe đang xử lý phần {}/{} ({}–{})...",
+                    "Gemini Transcribe đang xử lý phần {}/{} ({}–{})...",
                     index + 1,
                     total_chunks,
                     format_duration_str(*start_sec),
@@ -5327,7 +5430,7 @@ async fn retranscribe_session_with_gemini_transcribe(
             &app,
             &id,
             "transcribe",
-            "Gemini 3.5 Transcribe đang tạo transcript có timestamp và speaker...",
+            "Gemini Transcribe đang tạo transcript có timestamp và speaker...",
             35,
         );
         let generated = generate_gemini_transcribe_segments(
@@ -8215,5 +8318,35 @@ mod tests {
         assert_eq!(fs::read(&destination).unwrap(), b"different transcript");
 
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn test_gemini_transcribe_1_config_and_retry_parsing() {
+        assert_eq!(
+            GEMINI_TRANSCRIBE_MODELS.first().copied(),
+            Some("gemini-transcribe-1")
+        );
+        assert!(GEMINI_TRANSCRIBE_CHUNK_SECONDS <= 15 * 60);
+        assert!(GEMINI_TRANSCRIBE_CHUNK_THRESHOLD_SECONDS <= 15 * 60);
+        assert!(GEMINI_TRANSCRIBE_TRANSLATE_MODELS.len() >= 4);
+
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.insert(
+            reqwest::header::RETRY_AFTER,
+            reqwest::header::HeaderValue::from_static("12"),
+        );
+        assert_eq!(parse_gemini_retry_after_secs(&headers, ""), Some(12));
+
+        let body = r#"{"error":{"details":[{"retryDelay":"28.2s"}]}}"#;
+        assert_eq!(
+            parse_gemini_retry_after_secs(&reqwest::header::HeaderMap::new(), body),
+            Some(29)
+        );
+        assert!(!is_daily_quota_exhausted(
+            "Quota exceeded for metric: InputTokensPerMinute"
+        ));
+        assert!(is_daily_quota_exhausted(
+            "Quota exceeded for metric: generate_requests_per_model_per_day"
+        ));
     }
 }

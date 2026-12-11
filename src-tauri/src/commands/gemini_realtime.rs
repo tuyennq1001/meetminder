@@ -19,7 +19,8 @@ use tokio_tungstenite::{connect_async, tungstenite::Message};
 const GEMINI_LIVE_WS_HOST: &str = "generativelanguage.googleapis.com";
 const AUTO_GEMINI_MODEL: &str = "auto";
 const LIVE_TRANSLATE_MODEL: &str = "models/gemini-4-live-translate";
-const FALLBACK_TRANSCRIBE_MODEL: &str = "models/gemini-3.5-transcribe-live";
+const FALLBACK_TRANSCRIBE_MODEL: &str = "models/gemini-transcribe-live-1";
+const LEGACY_TRANSCRIBE_MODEL: &str = "models/gemini-3.5-transcribe-live";
 const DEFAULT_GEMINI_MODEL: &str = LIVE_TRANSLATE_MODEL;
 const TRANSLATION_DRAIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
 const TRANSLATION_MAX_ATTEMPTS: usize = 5;
@@ -1945,7 +1946,9 @@ fn build_setup_message(cfg: &GeminiRealtimeConfig) -> String {
 
     // Live Translate requires a target language. Batch mode and "No
     // translation" use the dedicated transcription model instead.
-    let model = if requested_model == LIVE_TRANSLATE_MODEL {
+    let model = if requested_model == LIVE_TRANSLATE_MODEL
+        || requested_model == LEGACY_TRANSCRIBE_MODEL
+    {
         FALLBACK_TRANSCRIBE_MODEL.to_string()
     } else {
         requested_model
@@ -3311,6 +3314,56 @@ mod tests {
         assert!(uses_live_translate(&cfg));
         let parsed: serde_json::Value = serde_json::from_str(&build_setup_message(&cfg)).unwrap();
         assert_eq!(parsed["setup"]["model"], LIVE_TRANSLATE_MODEL);
+    }
+
+    #[test]
+    fn test_batch_mode_and_no_translation_use_gemini_transcribe_live_1() {
+        let batch_cfg = GeminiRealtimeConfig {
+            api_key: "test_key".into(),
+            source_language: "ja".into(),
+            target_language: "vi".into(),
+            model: Some(AUTO_GEMINI_MODEL.into()),
+            grouped_text_model: default_grouped_text_model(),
+            live_translation_mode: "batch".into(),
+            gemini_live_glossary: GeminiLiveGlossarySettings {
+                enabled: true,
+                entries: vec![crate::settings::GeminiLiveGlossaryEntry {
+                    vi: "Công ty Sao Mai".into(),
+                    ja: "サオマイ社".into(),
+                }],
+            },
+            glossary_transcription_hints_enabled: true,
+            diarization: false,
+        };
+        assert!(!uses_live_translate(&batch_cfg));
+        let batch_setup: serde_json::Value =
+            serde_json::from_str(&build_setup_message(&batch_cfg)).unwrap();
+        assert_eq!(
+            batch_setup["setup"]["model"],
+            "models/gemini-transcribe-live-1"
+        );
+        assert_eq!(
+            batch_setup["setup"]["generationConfig"]["responseModalities"][0],
+            "TEXT"
+        );
+        assert_eq!(
+            batch_setup["setup"]["inputAudioTranscription"]["customVocabulary"][0],
+            "サオマイ社"
+        );
+        assert!(batch_setup["setup"].get("systemInstruction").is_none());
+
+        let no_translate_cfg = GeminiRealtimeConfig {
+            target_language: "none".into(),
+            live_translation_mode: "direct".into(),
+            model: Some(LEGACY_TRANSCRIBE_MODEL.into()),
+            ..batch_cfg
+        };
+        let no_translate_setup: serde_json::Value =
+            serde_json::from_str(&build_setup_message(&no_translate_cfg)).unwrap();
+        assert_eq!(
+            no_translate_setup["setup"]["model"],
+            "models/gemini-transcribe-live-1"
+        );
     }
 
     #[test]

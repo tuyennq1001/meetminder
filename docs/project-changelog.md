@@ -6,6 +6,13 @@ Each release section is extracted automatically by `.github/workflows/release.ym
 
 Format: `## v<version> - <YYYY-MM-DD>` followed by content until the next `## v` heading.
 
+## v1.0.41 - 2026-12-11
+
+### Improved
+
+- **Gemini Transcribe Live 1**: Upgrade Gemini Live grouped/no-translation speech recognition from `gemini-3.5-transcribe-live` to `gemini-transcribe-live-1` for lower latency, better accuracy on accented speech and background noise, and lower cost.
+- **Gemini Transcribe 1 for re-transcription**: Upgrade recorded-audio re-transcription to `gemini-transcribe-1` (with `gemini-3.5-transcribe` fallback), enlarge chunk size from 2 minutes to 10 minutes while keeping speaker diarization, honor `Retry-After` / `retryDelay` on per-minute 429 limits, and fall back across multiple Gemini text models during segment translation.
+
 ## v1.0.40 - 2026-12-03
 
 ### Improved
