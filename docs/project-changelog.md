@@ -6,6 +6,12 @@ Each release section is extracted automatically by `.github/workflows/release.ym
 
 Format: `## v<version> - <YYYY-MM-DD>` followed by content until the next `## v` heading.
 
+## v1.0.44 - 2026-12-12
+
+### Fixed
+
+- **Gemini re-transcription translation JSON truncation**: Prevent `gemini-4-hydrogen` thinking tokens from exhausting `maxOutputTokens` mid-JSON during transcript translation by raising the output token budget to `65536`, setting `thinkingLevel: "LOW"` for Gemini 4 models, enforcing `responseSchema`, retrying/falling back across candidate models on empty or malformed JSON responses or `MAX_TOKENS`, and recursively splitting oversized batches if needed.
+
 ## v1.0.43 - 2026-12-12
 
 ### Fixed

@@ -4997,29 +4997,340 @@ async fn delete_gemini_audio_file(client: &reqwest::Client, api_key: &str, file_
         .await;
 }
 
-#[allow(dead_code)]
-#[derive(Deserialize)]
-struct GeminiTranslationsPayload {
-    #[serde(default)]
-    translations: Vec<String>,
+fn parse_gemini_translation_items(items: &[Value]) -> Result<Vec<String>, String> {
+    items
+        .iter()
+        .map(|item| {
+            if let Some(text) = item.as_str() {
+                return Ok(text.trim().to_string());
+            }
+            if let Some(obj) = item.as_object() {
+                for key in ["translation", "tgt", "text"] {
+                    if let Some(text) = obj.get(key).and_then(Value::as_str) {
+                        return Ok(text.trim().to_string());
+                    }
+                }
+            }
+            Err("Gemini returned invalid translations JSON: expected string items".to_string())
+        })
+        .collect()
 }
 
-#[allow(dead_code)]
+fn parse_gemini_translations_value(value: Value) -> Result<Vec<String>, String> {
+    if let Some(items) = value.as_array() {
+        return parse_gemini_translation_items(items);
+    }
+    let items = value
+        .get("translations")
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            "Gemini returned invalid translations JSON: missing translations array".to_string()
+        })?;
+    parse_gemini_translation_items(items)
+}
+
 fn parse_gemini_translations(text: &str) -> Result<Vec<String>, String> {
     let trimmed = clean_gemini_json(text);
+    if let Ok(value) = serde_json::from_str::<Value>(trimmed) {
+        return parse_gemini_translations_value(value);
+    }
+
+    if (!trimmed.starts_with('{') || !trimmed.ends_with('}'))
+        && (!trimmed.starts_with('[') || !trimmed.ends_with(']'))
+    {
+        for (open, close) in [('{', '}'), ('[', ']')] {
+            if let (Some(start), Some(end)) = (trimmed.find(open), trimmed.rfind(close)) {
+                if start < end {
+                    if let Ok(value) = serde_json::from_str::<Value>(&trimmed[start..=end]) {
+                        return parse_gemini_translations_value(value);
+                    }
+                }
+            }
+        }
+    }
+
     let value: Value = serde_json::from_str(trimmed)
         .map_err(|e| format!("Gemini returned invalid translations JSON: {}", e))?;
-    let translations = if let Some(items) = value.as_array() {
-        items
-            .iter()
-            .map(|item| item.as_str().unwrap_or_default().trim().to_string())
-            .collect()
-    } else {
-        serde_json::from_value::<GeminiTranslationsPayload>(value)
-            .map_err(|e| format!("Gemini returned invalid translations JSON: {}", e))?
-            .translations
+    parse_gemini_translations_value(value)
+}
+
+fn build_gemini_translation_request_body(
+    model: &str,
+    prompt: &str,
+    include_structured_config: bool,
+) -> Value {
+    let mut generation_config = serde_json::Map::new();
+    generation_config.insert("temperature".into(), serde_json::json!(0.1));
+    // Thinking models (such as gemini-4-hydrogen) share maxOutputTokens between
+    // internal reasoning and JSON output; 65536 avoids truncating mid-string.
+    generation_config.insert("maxOutputTokens".into(), serde_json::json!(65536));
+    generation_config.insert(
+        "responseMimeType".into(),
+        serde_json::json!("application/json"),
+    );
+    if include_structured_config {
+        generation_config.insert(
+            "responseSchema".into(),
+            serde_json::json!({
+                "type": "OBJECT",
+                "properties": {
+                    "translations": {
+                        "type": "ARRAY",
+                        "items": { "type": "STRING" }
+                    }
+                },
+                "required": ["translations"]
+            }),
+        );
+        if model.starts_with("gemini-4-") {
+            generation_config.insert(
+                "thinkingConfig".into(),
+                serde_json::json!({ "thinkingLevel": "LOW" }),
+            );
+        }
+    }
+    serde_json::json!({
+        "contents": [{ "parts": [{ "text": prompt }] }],
+        "generationConfig": Value::Object(generation_config),
+    })
+}
+
+fn extract_gemini_finish_reason(body: &Value) -> Option<&str> {
+    body.get("candidates")
+        .and_then(Value::as_array)
+        .and_then(|candidates| candidates.first())
+        .and_then(|candidate| candidate.get("finishReason"))
+        .and_then(Value::as_str)
+}
+
+fn is_gemini_auth_or_key_error(status: reqwest::StatusCode, body: &str) -> bool {
+    if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
+        return true;
+    }
+    let lower = body.to_ascii_lowercase();
+    status == reqwest::StatusCode::BAD_REQUEST
+        && (lower.contains("api_key_invalid")
+            || lower.contains("api key not valid")
+            || lower.contains("api key expired"))
+}
+
+enum GeminiTranslationBatchError {
+    Fatal(String),
+    Retryable { message: String, can_split: bool },
+}
+
+enum GeminiTranslationResponseOutcome {
+    Ok(Vec<String>),
+    Retry { error: String, can_split: bool },
+    NextModel { error: String, can_split: bool },
+}
+
+fn evaluate_gemini_translation_response(
+    model: &str,
+    body: &Value,
+    expected_len: usize,
+) -> GeminiTranslationResponseOutcome {
+    if extract_gemini_finish_reason(body) == Some("MAX_TOKENS") {
+        return GeminiTranslationResponseOutcome::NextModel {
+            error: format!(
+                "{} hit MAX_TOKENS while translating {} transcript segments",
+                model, expected_len
+            ),
+            can_split: true,
+        };
+    }
+    let Some(text) = extract_gemini_candidate_text(body) else {
+        return GeminiTranslationResponseOutcome::Retry {
+            error: format!("{}: Gemini returned an empty translation", model),
+            can_split: true,
+        };
     };
-    Ok(translations)
+    match parse_gemini_translations(&text) {
+        Ok(parsed) if parsed.len() == expected_len => GeminiTranslationResponseOutcome::Ok(parsed),
+        Ok(parsed) => GeminiTranslationResponseOutcome::NextModel {
+            error: format!(
+                "{} returned {} translations for {} transcript segments",
+                model,
+                parsed.len(),
+                expected_len
+            ),
+            can_split: true,
+        },
+        Err(err) => GeminiTranslationResponseOutcome::Retry {
+            error: format!("{}: {}", model, err),
+            can_split: true,
+        },
+    }
+}
+
+async fn translate_gemini_segment_batch_once(
+    client: &reqwest::Client,
+    api_key: &str,
+    source_name: &str,
+    target_name: &str,
+    segments: &[Segment],
+    cancel_flag: &std::sync::Arc<std::sync::atomic::AtomicBool>,
+) -> Result<Vec<String>, GeminiTranslationBatchError> {
+    let input: Vec<Value> = segments
+        .iter()
+        .map(|segment| serde_json::json!({ "source": segment.src }))
+        .collect();
+    let prompt = format!(
+        "Translate each source item from {source_name} to {target_name}. Return JSON only with exactly this schema: {{\"translations\":[\"...\"]}}. Keep the same order and item count. Do not add commentary, numbering, transliteration, or summaries. Preserve names, product terms, and code identifiers. INPUT: {}",
+        serde_json::to_string(&input).unwrap_or_else(|_| "[]".to_string())
+    );
+    let mut last_error = None;
+    let mut can_split = false;
+
+    'models: for model in GEMINI_TRANSCRIBE_TRANSLATE_MODELS {
+        let url = format!(
+            "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent",
+            model
+        );
+        let mut include_structured_config = true;
+        let mut attempt = 0_u32;
+        while attempt < 3 {
+            if cancel_flag.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(GeminiTranslationBatchError::Fatal(
+                    "Quá trình Re-transcript đã bị hủy".into(),
+                ));
+            }
+            let request_body =
+                build_gemini_translation_request_body(model, &prompt, include_structured_config);
+            let response = client
+                .post(&url)
+                .header("x-goog-api-key", api_key.trim())
+                .json(&request_body)
+                .send()
+                .await;
+            match response {
+                Ok(response) if response.status().is_success() => {
+                    match response.json::<Value>().await {
+                        Ok(body) => {
+                            match evaluate_gemini_translation_response(model, &body, segments.len())
+                            {
+                                GeminiTranslationResponseOutcome::Ok(parsed) => return Ok(parsed),
+                                GeminiTranslationResponseOutcome::Retry {
+                                    error,
+                                    can_split: split,
+                                } => {
+                                    last_error = Some(error);
+                                    can_split |= split;
+                                }
+                                GeminiTranslationResponseOutcome::NextModel {
+                                    error,
+                                    can_split: split,
+                                } => {
+                                    last_error = Some(error);
+                                    can_split |= split;
+                                    continue 'models;
+                                }
+                            }
+                        }
+                        Err(e) => {
+                            last_error = Some(format!("Read Gemini translation failed: {}", e));
+                        }
+                    }
+                }
+                Ok(response) => {
+                    let status = response.status();
+                    let body = response.text().await.unwrap_or_default();
+                    let message = gemini_quota_aware_error(status, &body);
+                    last_error = Some(format!("{}: {}", model, message));
+                    if is_gemini_auth_or_key_error(status, &body) {
+                        return Err(GeminiTranslationBatchError::Fatal(message));
+                    }
+                    if status == reqwest::StatusCode::BAD_REQUEST && include_structured_config {
+                        include_structured_config = false;
+                        continue;
+                    }
+                    if status == reqwest::StatusCode::NOT_FOUND
+                        || status == reqwest::StatusCode::TOO_MANY_REQUESTS
+                        || is_hard_free_tier_input_quota(status, &body)
+                        || !is_retryable_gemini_status(status)
+                    {
+                        continue 'models;
+                    }
+                }
+                Err(error) => {
+                    last_error = Some(format!(
+                        "Call Gemini translation failed: {}",
+                        gemini_transport_error(&error)
+                    ));
+                }
+            }
+            attempt += 1;
+            if attempt < 3 {
+                sleep_with_cancel(retry_delay(attempt - 1), cancel_flag)
+                    .await
+                    .map_err(GeminiTranslationBatchError::Fatal)?;
+            }
+        }
+    }
+
+    Err(GeminiTranslationBatchError::Retryable {
+        message: last_error.unwrap_or_else(|| "Gemini translation failed".into()),
+        can_split,
+    })
+}
+
+fn translate_gemini_segment_batch<'a>(
+    client: &'a reqwest::Client,
+    api_key: &'a str,
+    source_name: &'a str,
+    target_name: &'a str,
+    segments: &'a mut [Segment],
+    cancel_flag: &'a std::sync::Arc<std::sync::atomic::AtomicBool>,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send + 'a>> {
+    Box::pin(async move {
+        if segments.is_empty() {
+            return Ok(());
+        }
+        match translate_gemini_segment_batch_once(
+            client,
+            api_key,
+            source_name,
+            target_name,
+            segments,
+            cancel_flag,
+        )
+        .await
+        {
+            Ok(translations) => {
+                for (segment, translation) in segments.iter_mut().zip(translations) {
+                    segment.tgt = translation;
+                }
+                Ok(())
+            }
+            Err(GeminiTranslationBatchError::Fatal(message)) => Err(message),
+            Err(GeminiTranslationBatchError::Retryable { message, can_split }) => {
+                if can_split && segments.len() > 1 {
+                    let mid = segments.len() / 2;
+                    let (left, right) = segments.split_at_mut(mid);
+                    translate_gemini_segment_batch(
+                        client,
+                        api_key,
+                        source_name,
+                        target_name,
+                        left,
+                        cancel_flag,
+                    )
+                    .await?;
+                    translate_gemini_segment_batch(
+                        client,
+                        api_key,
+                        source_name,
+                        target_name,
+                        right,
+                        cancel_flag,
+                    )
+                    .await?;
+                    return Ok(());
+                }
+                Err(message)
+            }
+        }
+    })
 }
 
 async fn translate_transcript_segments_with_gemini(
@@ -5035,97 +5346,16 @@ async fn translate_transcript_segments_with_gemini(
     }
     let target_name = language_name(target_lang);
     let source_name = language_name(source_lang);
-    for start in (0..segments.len()).step_by(32) {
-        let end = (start + 32).min(segments.len());
-        let input: Vec<Value> = segments[start..end]
-            .iter()
-            .map(|segment| serde_json::json!({ "source": segment.src }))
-            .collect();
-        let prompt = format!(
-            "Translate each source item from {source_name} to {target_name}. Return JSON only with exactly this schema: {{\"translations\":[\"...\"]}}. Keep the same order and item count. Do not add commentary, numbering, transliteration, or summaries. Preserve names, product terms, and code identifiers. INPUT: {}",
-            serde_json::to_string(&input).unwrap_or_else(|_| "[]".to_string())
-        );
-        let mut last_error = None;
-        let translations = 'request: {
-            'models: for model in GEMINI_TRANSCRIBE_TRANSLATE_MODELS {
-                let url = format!(
-                    "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent",
-                    model
-                );
-                for attempt in 0..3_u32 {
-                    if cancel_flag.load(std::sync::atomic::Ordering::SeqCst) {
-                        return Err("Quá trình Re-transcript đã bị hủy".into());
-                    }
-                    let response = client
-                        .post(&url)
-                        .header("x-goog-api-key", api_key.trim())
-                        .json(&serde_json::json!({
-                            "contents": [{ "parts": [{ "text": prompt }] }],
-                            "generationConfig": {
-                                "temperature": 0.1,
-                                "maxOutputTokens": 8192,
-                                "responseMimeType": "application/json"
-                            }
-                        }))
-                        .send()
-                        .await;
-                    match response {
-                        Ok(response) if response.status().is_success() => {
-                            let body: Value = response
-                                .json()
-                                .await
-                                .map_err(|e| format!("Read Gemini translation failed: {}", e))?;
-                            let text = extract_gemini_candidate_text(&body)
-                                .ok_or("Gemini returned an empty translation")?;
-                            let parsed = parse_gemini_translations(&text)?;
-                            if parsed.len() != end - start {
-                                last_error = Some(format!(
-                                    "{} returned {} translations for {} transcript segments",
-                                    model,
-                                    parsed.len(),
-                                    end - start
-                                ));
-                                continue 'models;
-                            }
-                            break 'request parsed;
-                        }
-                        Ok(response) => {
-                            let status = response.status();
-                            let body = response.text().await.unwrap_or_default();
-                            let message = gemini_quota_aware_error(status, &body);
-                            last_error = Some(format!("{}: {}", model, message));
-                            if status == reqwest::StatusCode::NOT_FOUND
-                                || status == reqwest::StatusCode::TOO_MANY_REQUESTS
-                                || is_hard_free_tier_input_quota(status, &body)
-                            {
-                                continue 'models;
-                            }
-                            if !is_retryable_gemini_status(status) {
-                                return Err(message);
-                            }
-                            if attempt == 2 {
-                                continue 'models;
-                            }
-                        }
-                        Err(error) => {
-                            let message = format!(
-                                "Call Gemini translation failed: {}",
-                                gemini_transport_error(&error)
-                            );
-                            last_error = Some(message);
-                            if attempt == 2 {
-                                continue 'models;
-                            }
-                        }
-                    }
-                    sleep_with_cancel(retry_delay(attempt), cancel_flag).await?;
-                }
-            }
-            return Err(last_error.unwrap_or_else(|| "Gemini translation failed".into()));
-        };
-        for (segment, translation) in segments[start..end].iter_mut().zip(translations) {
-            segment.tgt = translation;
-        }
+    for chunk in segments.chunks_mut(24) {
+        translate_gemini_segment_batch(
+            client,
+            api_key,
+            &source_name,
+            &target_name,
+            chunk,
+            cancel_flag,
+        )
+        .await?;
     }
     Ok(())
 }
@@ -8347,6 +8577,128 @@ mod tests {
         ));
         assert!(is_daily_quota_exhausted(
             "Quota exceeded for metric: generate_requests_per_model_per_day"
+        ));
+    }
+
+    #[test]
+    fn test_parse_gemini_translations_and_request_config() {
+        assert_eq!(
+            parse_gemini_translations(r#"{"translations":["Xin chào","Tạm biệt"]}"#).unwrap(),
+            vec!["Xin chào".to_string(), "Tạm biệt".to_string()]
+        );
+        assert_eq!(
+            parse_gemini_translations("```json\n[\"Mot\", \"Hai\"]\n```").unwrap(),
+            vec!["Mot".to_string(), "Hai".to_string()]
+        );
+        assert_eq!(
+            parse_gemini_translations(
+                "Here is the JSON:\n{\"translations\":[{\"translation\":\"Một\"},{\"tgt\":\"Hai\"}]}"
+            )
+            .unwrap(),
+            vec!["Một".to_string(), "Hai".to_string()]
+        );
+        assert!(parse_gemini_translations(r#"{"translations":["cut off"#).is_err());
+        assert!(parse_gemini_translations(r#"{"other":["a"]}"#).is_err());
+
+        let hydrogen_body =
+            build_gemini_translation_request_body("gemini-4-hydrogen", "prompt", true);
+        assert_eq!(
+            hydrogen_body.pointer("/generationConfig/maxOutputTokens"),
+            Some(&serde_json::json!(65536))
+        );
+        assert_eq!(
+            hydrogen_body.pointer("/generationConfig/thinkingConfig/thinkingLevel"),
+            Some(&serde_json::json!("LOW"))
+        );
+        assert!(hydrogen_body
+            .pointer("/generationConfig/responseSchema")
+            .is_some());
+
+        let flash_body =
+            build_gemini_translation_request_body("gemini-3.1-flash-lite", "prompt", true);
+        assert!(flash_body
+            .pointer("/generationConfig/thinkingConfig")
+            .is_none());
+        assert!(flash_body
+            .pointer("/generationConfig/responseSchema")
+            .is_some());
+
+        let fallback_body =
+            build_gemini_translation_request_body("gemini-4-hydrogen", "prompt", false);
+        assert!(fallback_body
+            .pointer("/generationConfig/thinkingConfig")
+            .is_none());
+        assert!(fallback_body
+            .pointer("/generationConfig/responseSchema")
+            .is_none());
+
+        let max_tokens_body = serde_json::json!({
+            "candidates": [{ "finishReason": "MAX_TOKENS" }]
+        });
+        assert_eq!(
+            extract_gemini_finish_reason(&max_tokens_body),
+            Some("MAX_TOKENS")
+        );
+        assert!(is_gemini_auth_or_key_error(
+            reqwest::StatusCode::BAD_REQUEST,
+            r#"{"error":{"message":"API key not valid. Please pass a valid API key."}}"#
+        ));
+        assert!(!is_gemini_auth_or_key_error(
+            reqwest::StatusCode::BAD_REQUEST,
+            r#"{"error":{"message":"Unknown name \"thinkingConfig\" at generation_config"}}"#
+        ));
+
+        let truncated_body = serde_json::json!({
+            "candidates": [{
+                "finishReason": "STOP",
+                "content": { "parts": [{ "text": "{\"translations\":[\"cut off" }] }
+            }]
+        });
+        assert!(matches!(
+            evaluate_gemini_translation_response("gemini-4-hydrogen", &truncated_body, 2),
+            GeminiTranslationResponseOutcome::Retry {
+                can_split: true,
+                ..
+            }
+        ));
+
+        let max_tokens_response = serde_json::json!({
+            "candidates": [{
+                "finishReason": "MAX_TOKENS",
+                "content": { "parts": [{ "text": "{\"translations\":[\"cut off" }] }
+            }]
+        });
+        assert!(matches!(
+            evaluate_gemini_translation_response("gemini-4-hydrogen", &max_tokens_response, 2),
+            GeminiTranslationResponseOutcome::NextModel {
+                can_split: true,
+                ..
+            }
+        ));
+
+        let mismatch_response = serde_json::json!({
+            "candidates": [{
+                "finishReason": "STOP",
+                "content": { "parts": [{ "text": "{\"translations\":[\"only one\"]}" }] }
+            }]
+        });
+        assert!(matches!(
+            evaluate_gemini_translation_response("gemini-4-hydrogen", &mismatch_response, 2),
+            GeminiTranslationResponseOutcome::NextModel {
+                can_split: true,
+                ..
+            }
+        ));
+
+        let valid_response = serde_json::json!({
+            "candidates": [{
+                "finishReason": "STOP",
+                "content": { "parts": [{ "text": "{\"translations\":[\"Xin chào\",\"Tạm biệt\"]}" }] }
+            }]
+        });
+        assert!(matches!(
+            evaluate_gemini_translation_response("gemini-4-hydrogen", &valid_response, 2),
+            GeminiTranslationResponseOutcome::Ok(items) if items == vec!["Xin chào", "Tạm biệt"]
         ));
     }
 }
