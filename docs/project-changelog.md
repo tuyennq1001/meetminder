@@ -6,6 +6,14 @@ Each release section is extracted automatically by `.github/workflows/release.ym
 
 Format: `## v<version> - <YYYY-MM-DD>` followed by content until the next `## v` heading.
 
+## v1.0.43 - 2026-12-12
+
+### Fixed
+
+- **Re-transcription API key check**: Read the saved provider API key from settings even before opening the Settings view, and hydrate Settings form inputs on startup so "Regenerate from audio" works immediately after launch.
+- **Empty meeting logs on exit**: Prevent closing or quitting the app (or switching templates without typing notes) from automatically saving blank `MM_...` meeting logs with `00:00` audio.
+- **Transcript terminology**: Update the "Regenerate from audio" tooltip and re-transcription messages from "Meeting Logs" to "Transcript", and clarify that previous transcripts remain archived in history.
+
 ## v1.0.42 - 2026-12-12
 
 ### Fixed
