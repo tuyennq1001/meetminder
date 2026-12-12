@@ -19,7 +19,7 @@ import {
 } from './minutes-templates.js';
 
 import { settingsManager } from './settings.js';
-import { getMissingEngineApiKey } from './required-api-key.js';
+import { getMissingEngineApiKey, resolveRetranscriptionApiKey } from './required-api-key.js';
 import { TranscriptUI } from './ui.js';
 import { sonioxClient } from './soniox.js';
 import { updater } from './updater.js';
@@ -265,8 +265,9 @@ class App {
             await this._checkPlatformSupport();
             await this._checkMlxReadiness();
 
-            // Apply saved settings to UI
+            // Apply saved settings to UI and hydrate Settings form inputs on startup
             this._applySettings(settingsManager.get());
+            this._populateSettingsForm();
             this._configureGitBackupScheduler(settingsManager.get());
         } catch (initErr) {
             console.error('[App] Partial error during early init:', initErr);
@@ -3944,29 +3945,28 @@ class App {
     }
 
     _getRetranscriptionProvider(mode = settingsManager.get().translation_mode, settings = settingsManager.get()) {
-        const translationEngine = ['gemini', 'openai', 'soniox', 'qwen', 'local'].includes(mode)
-            ? mode
-            : 'gemini';
         const inputIds = {
             gemini: 'input-gemini-key',
             openai: 'input-openai-key',
             soniox: 'input-api-key',
             qwen: 'input-qwen-key',
         };
-        const settingKeys = {
-            gemini: 'gemini_api_key',
-            openai: 'openai_api_key',
-            soniox: 'soniox_api_key',
-            qwen: 'qwen_api_key',
-        };
-        const input = inputIds[translationEngine]
-            ? document.getElementById(inputIds[translationEngine])
+        const candidateEngine = ['gemini', 'openai', 'soniox', 'qwen', 'local'].includes(mode)
+            ? mode
+            : 'gemini';
+        const input = inputIds[candidateEngine]
+            ? document.getElementById(inputIds[candidateEngine])
             : null;
+        const isSettingsActive = Boolean(document.getElementById('settings-view')?.classList.contains('active'));
+        const { translationEngine, apiKey } = resolveRetranscriptionApiKey({
+            mode: candidateEngine,
+            settings,
+            inputValue: input ? input.value : undefined,
+            isSettingsActive,
+        });
         return {
             translationEngine,
-            apiKey: translationEngine === 'local'
-                ? ''
-                : (input ? input.value : settings[settingKeys[translationEngine]] || '').trim(),
+            apiKey,
             providerLabel: t(`settings.engine.${translationEngine}`),
         };
     }
@@ -6299,11 +6299,7 @@ class App {
         // of this session's last chunk and saved record.
         sessionStore.endChunk();
 
-        const hasSegments = sessionStore.totalSegmentCount() > 0;
-        const hasNotes = Boolean(sessionStore.notes && sessionStore.notes.trim())
-            || Object.values(sessionStore.notesByMinutesTemplate || {}).some((notes) => Boolean(notes && notes.trim()));
-        const hasDiagnostics = Array.isArray(sessionStore.diagnostics) && sessionStore.diagnostics.length > 0;
-        const hadData = hasSegments || hasNotes || hasDiagnostics;
+        const hadData = sessionStore.hasPersistableContent();
         const savedSessionId = sessionStore.id;
 
         if (chosenTitle) {
@@ -16366,8 +16362,7 @@ Lưu ý: Văn phong trang trọng, chuẩn mực công việc, rõ ràng, gãy g
                         ...(sessionStore.noteImages || []).filter((item) => item.id !== asset.id),
                         asset,
                     ];
-                    sessionStore._mutations++;
-                    sessionStore._scheduleNotesAutosave();
+                    sessionStore.markUserNotesEdited();
                 },
             });
             this._liveNotesEditor.mount(editorContainer, {

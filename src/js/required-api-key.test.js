@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getMissingEngineApiKey } from './required-api-key.js';
+import { getMissingEngineApiKey, resolveRetranscriptionApiKey } from './required-api-key.js';
 
 test('returns the matching credential input for a cloud engine with no key', () => {
     assert.deepEqual(getMissingEngineApiKey({ translation_mode: 'gemini' }), {
@@ -20,4 +20,37 @@ test('returns the matching credential input for a cloud engine with no key', () 
 test('does not request a key for Local or when the selected engine already has one', () => {
     assert.equal(getMissingEngineApiKey({ translation_mode: 'local' }), null);
     assert.equal(getMissingEngineApiKey({ translation_mode: 'gemini', gemini_api_key: '  key  ' }), null);
+});
+
+test('uses saved API key for re-transcription even when Settings input is still empty', () => {
+    assert.deepEqual(
+        resolveRetranscriptionApiKey({
+            mode: 'gemini',
+            settings: { gemini_api_key: '  AIzaSySavedKey  ' },
+            inputValue: '',
+            isSettingsActive: false,
+        }),
+        { translationEngine: 'gemini', apiKey: 'AIzaSySavedKey' },
+    );
+});
+
+test('uses live input value when Settings view is active and returns empty for local', () => {
+    assert.deepEqual(
+        resolveRetranscriptionApiKey({
+            mode: 'gemini',
+            settings: { gemini_api_key: 'AIzaSyOld' },
+            inputValue: '',
+            isSettingsActive: true,
+        }),
+        { translationEngine: 'gemini', apiKey: '' },
+    );
+    assert.deepEqual(
+        resolveRetranscriptionApiKey({
+            mode: 'local',
+            settings: { gemini_api_key: 'AIzaSySavedKey' },
+            inputValue: 'ignored',
+            isSettingsActive: true,
+        }),
+        { translationEngine: 'local', apiKey: '' },
+    );
 });

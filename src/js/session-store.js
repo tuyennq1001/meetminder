@@ -44,6 +44,7 @@ export class SessionStore {
         // the next persist re-runs instead of dropping the update.
         this._mutations = 0;
         this._persistedMutations = 0;
+        this._hasUserNotes = false;
         // Single-flight: persist() calls chain here so two save_session invokes
         // for this session never overlap the shared deterministic .tmp path.
         this._persistChain = Promise.resolve();
@@ -82,6 +83,7 @@ export class SessionStore {
         this.currentChunk = null;
         this._mutations = 0;
         this._persistedMutations = 0;
+        this._hasUserNotes = false;
         this._persistChain = Promise.resolve();
         this._lastPersistAt = Date.now();
         this.lastPersistError = null;
@@ -184,11 +186,7 @@ export class SessionStore {
     }
 
     async _persistNow() {
-        const hasContent = this.totalSegmentCount() > 0
-            || Boolean(this.notes && this.notes.trim())
-            || Object.values(this.notesByMinutesTemplate || {}).some((notes) => Boolean(notes && notes.trim()))
-            || this.diagnostics.length > 0;
-        if (this._mutations === this._persistedMutations || !hasContent) {
+        if (this._mutations === this._persistedMutations || !this.hasPersistableContent()) {
             return 'skipped';
         }
         const gen = this._mutations;
@@ -215,7 +213,9 @@ export class SessionStore {
     async endSession() {
         this.endChunk();
         this.endedAt = new Date().toISOString();
-        this._mutations++;
+        if (this.hasPersistableContent()) {
+            this._mutations++;
+        }
         return await this.persist();
     }
 
@@ -258,6 +258,7 @@ export class SessionStore {
             currentChunk: null,
             _mutations: 1,
             _persistedMutations: 0,
+            _hasUserNotes: this._hasUserNotes,
             // A prior autosave may still be writing the same session's files.
             // Preserve write order before the detached final save takes over.
             _persistChain: pendingPersists,
@@ -334,6 +335,9 @@ export class SessionStore {
         const templateId = this.meetingMinutesTemplateId || 'standard';
         const language = this.meetingMinutesTemplateLanguage || 'en';
         this.notesByMinutesTemplate[this.minutesTemplateDraftKey(templateId, language)] = this.notes;
+        if (this.notes.trim()) {
+            this._hasUserNotes = true;
+        }
         this._mutations++;
         if (this.id) {
             try {
@@ -393,12 +397,19 @@ export class SessionStore {
         return nextContent;
     }
 
+    markUserNotesEdited() {
+        this._hasUserNotes = true;
+        this._mutations++;
+        this._scheduleNotesAutosave();
+    }
+
     // Update the live note draft without invoking a backend write for every
     // keystroke. The short debounce makes note-only meetings recoverable even
     // when no transcript segment has arrived yet.
     updateNotesDraft(notes, templateId = this.meetingMinutesTemplateId || 'standard', language = this.meetingMinutesTemplateLanguage || 'en') {
         this.notes = notes || '';
         if (templateId) this.notesByMinutesTemplate[this.minutesTemplateDraftKey(templateId, language)] = this.notes;
+        this._hasUserNotes = true;
         this._mutations++;
         this._scheduleNotesAutosave();
     }
@@ -411,13 +422,19 @@ export class SessionStore {
         this._scheduleNotesAutosave();
     }
 
+    hasPersistableContent() {
+        const hasSegments = this.totalSegmentCount() > 0;
+        const hasNotes = this._hasUserNotes && (
+            Boolean(this.notes && this.notes.trim())
+            || Object.values(this.notesByMinutesTemplate || {}).some((notes) => Boolean(notes && notes.trim()))
+            || (Array.isArray(this.noteImages) && this.noteImages.length > 0)
+        );
+        const hasDiagnostics = Array.isArray(this.diagnostics) && this.diagnostics.length > 0;
+        return hasSegments || hasNotes || hasDiagnostics;
+    }
+
     isEmpty() {
-        const chunkSegs = this.chunks.reduce((n, c) => n + c.segments.length, 0);
-        const liveSegs = this.currentChunk?.segments.length || 0;
-        const hasNotes = Boolean(this.notes && this.notes.trim())
-            || Object.values(this.notesByMinutesTemplate || {}).some((notes) => Boolean(notes && notes.trim()));
-        const hasDiagnostics = this.diagnostics.length > 0;
-        return chunkSegs + liveSegs === 0 && !hasNotes && !hasDiagnostics;
+        return !this.hasPersistableContent();
     }
 
     totalSegmentCount() {
