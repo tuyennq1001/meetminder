@@ -6,6 +6,12 @@ Each release section is extracted automatically by `.github/workflows/release.ym
 
 Format: `## v<version> - <YYYY-MM-DD>` followed by content until the next `## v` heading.
 
+## v1.0.42 - 2026-12-12
+
+### Fixed
+
+- **Read-only notes view**: Prevent pressing `Enter`, list indentation, formatting shortcuts, and text input from modifying manual notes, meeting minutes, or templates while in view mode, and hide the blinking insertion cursor until Edit mode is enabled.
+
 ## v1.0.41 - 2026-12-11
 
 ### Improved

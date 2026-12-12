@@ -2,6 +2,7 @@ import {
   EditorState,
   StateField,
   StateEffect,
+  Annotation,
   RangeSetBuilder,
   Compartment,
   Prec,
@@ -878,10 +879,26 @@ function moveToMarkdownContentStart(view, extendSelection = false) {
   return true;
 }
 
-const smartListKeymap = [
+export const allowReadOnlyDocChange = Annotation.define();
+
+export const readOnlyTransactionFilter = EditorState.transactionFilter.of((tr) => {
+  if (tr.startState.readOnly && tr.docChanged && !tr.annotation(allowReadOnlyDocChange)) {
+    return [];
+  }
+  return tr;
+});
+
+function buildReadOnlyExtension(readOnly) {
+  return readOnly
+    ? [EditorState.readOnly.of(true), EditorView.editorAttributes.of({ class: 'cm-readonly' })]
+    : EditorState.readOnly.of(false);
+}
+
+export const smartListKeymap = [
   {
     key: 'Enter',
     run: (view) => {
+      if (view.state.readOnly) return false;
       const { state, dispatch } = view;
       const { doc, selection } = state;
       const { main } = selection;
@@ -942,6 +959,7 @@ const smartListKeymap = [
   {
     key: 'Tab',
     run: (view) => {
+      if (view.state.readOnly) return false;
       const { state, dispatch } = view;
       const { doc, selection } = state;
       const { main } = selection;
@@ -977,6 +995,7 @@ const smartListKeymap = [
   {
     key: 'Shift-Tab',
     run: (view) => {
+      if (view.state.readOnly) return false;
       const { state, dispatch } = view;
       const { doc, selection } = state;
       const { main } = selection;
@@ -1019,6 +1038,7 @@ const smartListKeymap = [
   {
     key: 'Mod-b',
     run: (view) => {
+      if (view.state.readOnly) return false;
       wrapSelection(view, '**', '**');
       return true;
     },
@@ -1026,6 +1046,7 @@ const smartListKeymap = [
   {
     key: 'Mod-i',
     run: (view) => {
+      if (view.state.readOnly) return false;
       wrapSelection(view, '*', '*');
       return true;
     },
@@ -1033,6 +1054,7 @@ const smartListKeymap = [
   {
     key: 'Mod-k',
     run: (view) => {
+      if (view.state.readOnly) return false;
       const { state } = view;
       const { main } = state.selection;
       const selText = state.sliceDoc(main.from, main.to);
@@ -1112,6 +1134,12 @@ const meetMinderDarkTheme = EditorView.theme(
     },
     '&.cm-focused': {
       outline: 'none',
+    },
+    '&.cm-readonly .cm-cursor': {
+      display: 'none',
+    },
+    '&.cm-readonly .cm-content': {
+      caretColor: 'transparent !important',
     },
     '.cm-cursor, .cm-dropCursor': {
       borderLeftColor: '#d9b0de',
@@ -1216,6 +1244,19 @@ export class NotesEditor {
         drawSelection(),
         dropCursor(),
         EditorView.domEventHandlers({
+          keydown: (event, view) => {
+            if (!view.state.readOnly) return false;
+            if (event.key === 'Enter' && !event.metaKey && !event.ctrlKey && !event.altKey) {
+              event.preventDefault();
+              return true;
+            }
+            return false;
+          },
+          beforeinput: (event, view) => {
+            if (!view.state.readOnly) return false;
+            event.preventDefault();
+            return true;
+          },
           click: (event, view) => {
             if (!event.metaKey && !event.ctrlKey) return false;
             const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
@@ -1229,6 +1270,7 @@ export class NotesEditor {
         }),
         ...(allowImagePaste ? [EditorView.domEventHandlers({
           paste: (event, view) => {
+            if (view.state.readOnly) return true;
             const items = Array.from(event.clipboardData?.items || []);
             const imageItem = items.find(item => item.kind === 'file' && /^image\//i.test(item.type));
             if (!imageItem) return false;
@@ -1262,7 +1304,8 @@ export class NotesEditor {
             return true;
           },
         })] : []),
-        this.readOnlyCompartment.of(EditorState.readOnly.of(readOnly)),
+        this.readOnlyCompartment.of(buildReadOnlyExtension(readOnly)),
+        readOnlyTransactionFilter,
         this.placeholderCompartment.of(placeholder(placeholderText)),
         EditorView.updateListener.of((update) => {
           if (update.docChanged && typeof this.onChange === 'function') {
@@ -1317,6 +1360,7 @@ export class NotesEditor {
         to: this.view.state.doc.length,
         insert: text || '',
       },
+      annotations: allowReadOnlyDocChange.of(true),
     });
   }
 
@@ -1375,7 +1419,7 @@ export class NotesEditor {
   }
 
   insertText(text) {
-    if (!this.view) return;
+    if (!this.view || this.isReadOnly()) return;
     const { main } = this.view.state.selection;
     this.view.dispatch({
       changes: { from: main.from, to: main.to, insert: text },
@@ -1472,7 +1516,7 @@ export class NotesEditor {
   setReadOnly(readOnly) {
     if (!this.view) return;
     this.view.dispatch({
-      effects: this.readOnlyCompartment.reconfigure(EditorState.readOnly.of(readOnly)),
+      effects: this.readOnlyCompartment.reconfigure(buildReadOnlyExtension(readOnly)),
     });
   }
 

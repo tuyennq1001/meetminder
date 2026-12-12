@@ -25773,10 +25773,21 @@ function moveToMarkdownContentStart(view, extendSelection = false) {
   });
   return true;
 }
+var allowReadOnlyDocChange = Annotation.define();
+var readOnlyTransactionFilter = EditorState.transactionFilter.of((tr) => {
+  if (tr.startState.readOnly && tr.docChanged && !tr.annotation(allowReadOnlyDocChange)) {
+    return [];
+  }
+  return tr;
+});
+function buildReadOnlyExtension(readOnly2) {
+  return readOnly2 ? [EditorState.readOnly.of(true), EditorView.editorAttributes.of({ class: "cm-readonly" })] : EditorState.readOnly.of(false);
+}
 var smartListKeymap = [
   {
     key: "Enter",
     run: (view) => {
+      if (view.state.readOnly) return false;
       const { state, dispatch } = view;
       const { doc: doc2, selection } = state;
       const { main } = selection;
@@ -25829,6 +25840,7 @@ ${nextPrefix}` },
   {
     key: "Tab",
     run: (view) => {
+      if (view.state.readOnly) return false;
       const { state, dispatch } = view;
       const { doc: doc2, selection } = state;
       const { main } = selection;
@@ -25862,6 +25874,7 @@ ${nextPrefix}` },
   {
     key: "Shift-Tab",
     run: (view) => {
+      if (view.state.readOnly) return false;
       const { state, dispatch } = view;
       const { doc: doc2, selection } = state;
       const { main } = selection;
@@ -25901,6 +25914,7 @@ ${nextPrefix}` },
   {
     key: "Mod-b",
     run: (view) => {
+      if (view.state.readOnly) return false;
       wrapSelection(view, "**", "**");
       return true;
     }
@@ -25908,6 +25922,7 @@ ${nextPrefix}` },
   {
     key: "Mod-i",
     run: (view) => {
+      if (view.state.readOnly) return false;
       wrapSelection(view, "*", "*");
       return true;
     }
@@ -25915,6 +25930,7 @@ ${nextPrefix}` },
   {
     key: "Mod-k",
     run: (view) => {
+      if (view.state.readOnly) return false;
       const { state } = view;
       const { main } = state.selection;
       const selText = state.sliceDoc(main.from, main.to);
@@ -25988,6 +26004,12 @@ var meetMinderDarkTheme = EditorView.theme(
     },
     "&.cm-focused": {
       outline: "none"
+    },
+    "&.cm-readonly .cm-cursor": {
+      display: "none"
+    },
+    "&.cm-readonly .cm-content": {
+      caretColor: "transparent !important"
     },
     ".cm-cursor, .cm-dropCursor": {
       borderLeftColor: "#d9b0de",
@@ -26083,6 +26105,19 @@ var NotesEditor = class {
         drawSelection(),
         dropCursor(),
         EditorView.domEventHandlers({
+          keydown: (event, view) => {
+            if (!view.state.readOnly) return false;
+            if (event.key === "Enter" && !event.metaKey && !event.ctrlKey && !event.altKey) {
+              event.preventDefault();
+              return true;
+            }
+            return false;
+          },
+          beforeinput: (event, view) => {
+            if (!view.state.readOnly) return false;
+            event.preventDefault();
+            return true;
+          },
           click: (event, view) => {
             if (!event.metaKey && !event.ctrlKey) return false;
             const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
@@ -26096,6 +26131,7 @@ var NotesEditor = class {
         }),
         ...allowImagePaste ? [EditorView.domEventHandlers({
           paste: (event, view) => {
+            if (view.state.readOnly) return true;
             const items = Array.from(event.clipboardData?.items || []);
             const imageItem = items.find((item) => item.kind === "file" && /^image\//i.test(item.type));
             if (!imageItem) return false;
@@ -26129,7 +26165,8 @@ var NotesEditor = class {
             return true;
           }
         })] : [],
-        this.readOnlyCompartment.of(EditorState.readOnly.of(readOnly2)),
+        this.readOnlyCompartment.of(buildReadOnlyExtension(readOnly2)),
+        readOnlyTransactionFilter,
         this.placeholderCompartment.of(placeholder(placeholderText)),
         EditorView.updateListener.of((update) => {
           if (update.docChanged && typeof this.onChange === "function") {
@@ -26173,7 +26210,8 @@ var NotesEditor = class {
         from: 0,
         to: this.view.state.doc.length,
         insert: text || ""
-      }
+      },
+      annotations: allowReadOnlyDocChange.of(true)
     });
   }
   revealSearchMatch(query, lineNumber = null) {
@@ -26222,7 +26260,7 @@ var NotesEditor = class {
     if (at >= 0) this.view.dispatch({ selection: { anchor: at, head: at + query.length }, effects: EditorView.scrollIntoView(at, { y: "center" }) });
   }
   insertText(text) {
-    if (!this.view) return;
+    if (!this.view || this.isReadOnly()) return;
     const { main } = this.view.state.selection;
     this.view.dispatch({
       changes: { from: main.from, to: main.to, insert: text },
@@ -26316,7 +26354,7 @@ var NotesEditor = class {
   setReadOnly(readOnly2) {
     if (!this.view) return;
     this.view.dispatch({
-      effects: this.readOnlyCompartment.reconfigure(EditorState.readOnly.of(readOnly2))
+      effects: this.readOnlyCompartment.reconfigure(buildReadOnlyExtension(readOnly2))
     });
   }
   isReadOnly() {
@@ -26335,6 +26373,9 @@ var NotesEditor = class {
   }
 };
 export {
-  NotesEditor
+  NotesEditor,
+  allowReadOnlyDocChange,
+  readOnlyTransactionFilter,
+  smartListKeymap
 };
 //# sourceMappingURL=codemirror-bundle.js.map
