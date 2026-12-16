@@ -150,6 +150,8 @@ struct TranslationJob {
     target_language: String,
 }
 
+const MAX_PENDING_TARGET_LOOKAHEAD: usize = 1;
+
 /// Gemini Live Translate streams source and target transcript fragments on
 /// separate fields. This assembler converts both streams into stable pairs
 /// without issuing a second REST request for every sentence.
@@ -160,6 +162,7 @@ struct LiveTranslateAssembler {
     source_sentences: VecDeque<(u64, String)>,
     target_sentences: VecDeque<String>,
     next_id: u64,
+    had_preview: bool,
 }
 
 impl LiveTranslateAssembler {
@@ -204,9 +207,34 @@ impl LiveTranslateAssembler {
         }
         let target = std::mem::take(&mut self.target_buffer);
         if !target.trim().is_empty() {
-            self.target_sentences.push_back(target.trim().to_string());
+            let (sentences, trailing) = split_sentences(&target);
+            self.target_sentences.extend(sentences);
+            if !trailing.trim().is_empty() {
+                self.target_sentences.push_back(trailing.trim().to_string());
+            }
         }
         self.drain_pairs(&mut events, false);
+        if !self.target_sentences.is_empty() {
+            let translation = self
+                .target_sentences
+                .drain(..)
+                .collect::<Vec<_>>()
+                .join(" ");
+            if !translation.trim().is_empty() {
+                let id = self.next_id;
+                self.next_id = self.next_id.saturating_add(1);
+                events.push(GeminiEvent::Segment {
+                    id,
+                    original: String::new(),
+                    translation,
+                    speaker: None,
+                });
+            }
+        }
+        // Clear any leftover unmatched source sentences at turnComplete so an
+        // untranslated tail from this turn cannot steal the next turn's target.
+        self.source_sentences.clear();
+        self.push_preview(&mut events);
         events
     }
 
@@ -226,9 +254,9 @@ impl LiveTranslateAssembler {
         });
     }
 
-    fn push_preview(&self, events: &mut Vec<GeminiEvent>) {
-        // Completed source sentences already have a durable SourceTranscript
-        // event; only expose the still-unfinalized tail as a provisional line.
+    fn push_preview(&mut self, events: &mut Vec<GeminiEvent>) {
+        // Completed sentences are emitted via SourceTranscript / Segment; only
+        // expose the still-unfinalized tail (and at most 1 lookahead sentence).
         let original = self.source_buffer.clone();
 
         let mut translation = self
@@ -237,8 +265,14 @@ impl LiveTranslateAssembler {
             .cloned()
             .collect::<Vec<_>>()
             .join(" ");
+        if !translation.is_empty() && !self.target_buffer.is_empty() {
+            translation.push(' ');
+        }
         translation.push_str(&self.target_buffer);
-        if !original.trim().is_empty() || !translation.trim().is_empty() {
+
+        let has_preview = !original.trim().is_empty() || !translation.trim().is_empty();
+        if has_preview || self.had_preview {
+            self.had_preview = has_preview;
             events.push(GeminiEvent::LivePreview {
                 original,
                 translation,
@@ -254,26 +288,68 @@ impl LiveTranslateAssembler {
         while !self.target_sentences.is_empty() {
             if self.source_sentences.is_empty()
                 && allow_completed_target_to_close_source
-                && self.target_buffer.is_empty()
                 && !self.source_buffer.trim().is_empty()
             {
                 let source = std::mem::take(&mut self.source_buffer);
                 self.queue_source(source, events);
             }
 
-            let Some((id, original)) = self.source_sentences.pop_front() else {
+            if self.source_sentences.len() == 1
+                && self.source_buffer.trim().is_empty()
+                && self.target_sentences.len() > 1
+            {
+                let Some((id, original)) = self.source_sentences.pop_front() else {
+                    break;
+                };
+                let translation = self
+                    .target_sentences
+                    .drain(..)
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                events.push(GeminiEvent::Segment {
+                    id,
+                    original,
+                    translation,
+                    speaker: None,
+                });
                 break;
-            };
-            let Some(translation) = self.target_sentences.pop_front() else {
-                self.source_sentences.push_front((id, original));
-                break;
-            };
-            events.push(GeminiEvent::Segment {
-                id,
-                original,
-                translation,
-                speaker: None,
-            });
+            }
+
+            if let (Some(_), Some(_)) =
+                (self.source_sentences.front(), self.target_sentences.front())
+            {
+                let (id, original) = self.source_sentences.pop_front().unwrap();
+                let translation = self.target_sentences.pop_front().unwrap();
+                events.push(GeminiEvent::Segment {
+                    id,
+                    original,
+                    translation,
+                    speaker: None,
+                });
+                continue;
+            }
+
+            // source_sentences is empty (and source_buffer could not supply one).
+            // Keep at most 1 completed target sentence briefly in case its source
+            // arrives next; flush older surplus immediately so it cannot build
+            // an italic provisional wall or shift all future pairings.
+            if self.target_sentences.len() > MAX_PENDING_TARGET_LOOKAHEAD {
+                let overflow_count = self.target_sentences.len() - MAX_PENDING_TARGET_LOOKAHEAD;
+                let translation = self
+                    .target_sentences
+                    .drain(..overflow_count)
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                let id = self.next_id;
+                self.next_id = self.next_id.saturating_add(1);
+                events.push(GeminiEvent::Segment {
+                    id,
+                    original: String::new(),
+                    translation,
+                    speaker: None,
+                });
+            }
+            break;
         }
     }
 }
@@ -779,6 +855,31 @@ impl RecordedLiveCollector {
         include_translation: bool,
     ) {
         if !self.indexes.contains_key(&id) {
+            if original.trim().is_empty() {
+                if include_translation && !translation.trim().is_empty() {
+                    if let Some((_, previous)) = self.segments.last_mut() {
+                        if !previous.translation.is_empty() {
+                            previous.translation.push(' ');
+                        }
+                        previous.translation.push_str(translation.trim());
+                        return;
+                    }
+                    let start_ms = self.next_start_ms.min(audio_position_ms);
+                    self.next_start_ms = audio_position_ms.max(start_ms.saturating_add(250));
+                    let index = self.segments.len();
+                    self.segments.push((
+                        id,
+                        RecordedLiveSegment {
+                            start_sec: start_ms as f64 / 1_000.0,
+                            original: String::new(),
+                            translation: translation.trim().to_string(),
+                            speaker,
+                        },
+                    ));
+                    self.indexes.insert(id, index);
+                }
+                return;
+            }
             self.add_source(id, original.clone(), speaker.clone(), audio_position_ms);
         }
         if let Some(index) = self.indexes.get(&id).copied() {
@@ -3423,6 +3524,125 @@ mod tests {
                 "Nội dung cuộc họp sẽ được dịch sang tiếng Việt.".into()
             )
         );
+    }
+
+    #[test]
+    fn test_live_translate_assembler_merges_multi_sentence_target_and_prevents_drift() {
+        let mut assembler = LiveTranslateAssembler::new();
+
+        // Turn 1: 1 Japanese sentence produces 3 Vietnamese sentences + trailing text.
+        let mut events = assembler.ingest_source("はい、勝郎さんとか実はそういうことですよね。");
+        events.extend(assembler.ingest_target(
+            "Vâng, Katsuro và mọi người thực ra là như vậy đúng không? Đúng đúng đúng đúng. Vâng vâng. Và",
+        ));
+
+        // Turn 2: next Japanese sentence must pair with Turn 2's translation, not
+        // with Turn 1's leftover Vietnamese sentences.
+        events.extend(assembler.ingest_source("この会社がいいの？"));
+        events.extend(assembler.ingest_target(" tiếp theo, tại sao công ty này lại tốt?"));
+        events.extend(assembler.flush());
+
+        let pairs: Vec<(String, String)> = events
+            .iter()
+            .filter_map(|event| match event {
+                GeminiEvent::Segment {
+                    original,
+                    translation,
+                    ..
+                } => Some((original.clone(), translation.clone())),
+                _ => None,
+            })
+            .collect();
+
+        assert_eq!(pairs.len(), 2);
+        assert_eq!(
+            pairs[0],
+            (
+                "はい、勝郎さんとか実はそういうことですよね。".into(),
+                "Vâng, Katsuro và mọi người thực ra là như vậy đúng không? Đúng đúng đúng đúng. Vâng vâng.".into()
+            )
+        );
+        assert_eq!(
+            pairs[1],
+            (
+                "この会社がいいの？".into(),
+                "Và tiếp theo, tại sao công ty này lại tốt?".into()
+            )
+        );
+        // flush() must emit an empty preview so the UI clears italic text.
+        assert!(matches!(
+            events.last(),
+            Some(GeminiEvent::LivePreview { original, translation })
+                if original.is_empty() && translation.is_empty()
+        ));
+    }
+
+    #[test]
+    fn test_live_translate_assembler_flushes_target_overflow_and_turn_surplus() {
+        let mut assembler = LiveTranslateAssembler::new();
+
+        let mut events = assembler.ingest_source("質問があります。");
+        events.extend(assembler.ingest_target("Tôi có câu hỏi."));
+        // Extra completed target sentences arrive later in the same turn with
+        // no pending source; lookahead is capped at 1 so no huge italic backlog builds.
+        let mid_events = assembler.ingest_target(" Câu hai. Câu ba. Câu bốn.");
+        let preview = mid_events.iter().rev().find_map(|event| match event {
+            GeminiEvent::LivePreview { translation, .. } => Some(translation.clone()),
+            _ => None,
+        });
+        assert_eq!(preview.as_deref(), Some("Câu bốn."));
+
+        events.extend(mid_events);
+        // Turn ends with an unpunctuated source fragment and no new target, then
+        // a fresh turn begins — the next turn must stay aligned.
+        events.extend(assembler.ingest_source("次の質問"));
+        events.extend(assembler.flush());
+        events.extend(assembler.ingest_source("大丈夫ですか。"));
+        events.extend(assembler.ingest_target("Có ổn không?"));
+        events.extend(assembler.flush());
+
+        let pairs: Vec<(String, String)> = events
+            .iter()
+            .filter_map(|event| match event {
+                GeminiEvent::Segment {
+                    original,
+                    translation,
+                    ..
+                } => Some((original.clone(), translation.clone())),
+                _ => None,
+            })
+            .collect();
+
+        assert_eq!(
+            pairs.last(),
+            Some(&("大丈夫ですか。".into(), "Có ổn không?".into()))
+        );
+    }
+
+    #[test]
+    fn test_recorded_live_collector_preserves_translation_only_overflow_segments() {
+        let mut collector = RecordedLiveCollector::default();
+        collector.add_source(1, "質問があります。".into(), None, 1_000);
+        collector.add_pair(
+            1,
+            "質問があります。".into(),
+            "Tôi có câu hỏi.".into(),
+            None,
+            1_000,
+            true,
+        );
+        collector.add_pair(
+            2,
+            String::new(),
+            "Câu bổ sung.".into(),
+            None,
+            1_500,
+            true,
+        );
+
+        let segments = collector.finish();
+        assert_eq!(segments.len(), 1);
+        assert_eq!(segments[0].translation, "Tôi có câu hỏi. Câu bổ sung.");
     }
 
     #[test]

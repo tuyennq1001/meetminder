@@ -6,6 +6,12 @@ Each release section is extracted automatically by `.github/workflows/release.ym
 
 Format: `## v<version> - <YYYY-MM-DD>` followed by content until the next `## v` heading.
 
+## v1.0.45 - 2026-12-16
+
+### Fixed
+
+- **Gemini Live Translate italic provisional backlog & pairing drift**: Prevent completed target sentences from accumulating in `LiveTranslateAssembler` when translations split into more sentences than the source transcript. Merge multi-sentence target expansions with their matching source sentence, allow completed translations to close pending source clauses even mid-stream, cap lookahead to 1 sentence so long monologues no longer render as a giant italic block, flush remaining translations and clear the italic preview on `turnComplete`, and preserve translation-only overflow segments in session storage and recorded-audio re-transcription.
+
 ## v1.0.44 - 2026-12-12
 
 ### Fixed

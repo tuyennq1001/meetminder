@@ -4595,8 +4595,15 @@ class App {
                     s => s.status === 'original' && s.pendingId === pendingId,
                 );
                 if (!hasSource) {
-                    this.transcriptUI.addOriginal(sourceText || '', speaker, null, pendingId);
-                    sessionStore.addSegment(sourceText || '', '', pendingId, speaker);
+                    if (!sourceText) {
+                        if (translatedText) {
+                            this.transcriptUI.addTranslation(translatedText, pendingId);
+                            sessionStore.addSegment('', translatedText, null, speaker);
+                        }
+                        return;
+                    }
+                    this.transcriptUI.addOriginal(sourceText, speaker, null, pendingId);
+                    sessionStore.addSegment(sourceText, '', pendingId, speaker);
                 }
                 this.transcriptUI.addTranslation(translatedText, pendingId);
                 if (!sessionStore.completeFirstPendingTranslation(translatedText || '', pendingId)) {
