@@ -6,6 +6,12 @@ Each release section is extracted automatically by `.github/workflows/release.ym
 
 Format: `## v<version> - <YYYY-MM-DD>` followed by content until the next `## v` heading.
 
+## v1.0.48 - 2026-12-17
+
+### Added
+
+- **One-click `.zip` record export & audio export**: Add **Export .zip** (`export_session_zip`) in the Meeting Logs table and Session Viewer header to download a single ZIP archive containing the meeting's original recording (`audio/<title>.<ext>`), full transcript (`transcript/transcript.txt` and `transcript/transcript.srt`, or `transcript/transcript.md` for legacy sessions), and generated Meeting Minutes (`meeting-minutes/meeting-minutes-<lang>.md`), plus a dedicated **Export audio** (`export_session_audio`) action on the Session Viewer audio player bar, with pending autosave flushing, active-recording guards, and localized (`vi`, `en`, `ja`) feedback.
+
 ## v1.0.47 - 2026-12-17
 
 ### Added
