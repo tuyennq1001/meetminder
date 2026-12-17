@@ -6,6 +6,12 @@ Each release section is extracted automatically by `.github/workflows/release.ym
 
 Format: `## v<version> - <YYYY-MM-DD>` followed by content until the next `## v` heading.
 
+## v1.0.46 - 2026-12-17
+
+### Fixed
+
+- **Unified floating notification stack & save feedback**: Group the mini player, update-ready banner, background session-save bar, re-transcription progress bar, and minutes progress bar inside a single bottom-right flex stack with aligned widths (`min(420px, calc(100vw - 40px))`) and deterministic ordering, push toasts and autosave pills dynamically above the stack height so corner notifications no longer overlap, and suppress the redundant save-completion toast when the background save card already displays the result.
+
 ## v1.0.45 - 2026-12-16
 
 ### Fixed
