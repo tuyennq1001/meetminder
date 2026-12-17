@@ -81,6 +81,24 @@ pub struct SessionAudioInfo {
     pub file_size: u64,
 }
 
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+pub struct AudioExportResult {
+    pub destination_path: String,
+    pub file_name: String,
+    pub file_size: u64,
+    pub extension: String,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+pub struct SessionZipExportResult {
+    pub destination_path: String,
+    pub file_name: String,
+    pub file_size: u64,
+    pub included_audio: bool,
+    pub included_transcript: bool,
+    pub included_minutes_count: usize,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Segment {
     pub ts: String, // "HH:MM:SS"
@@ -2346,6 +2364,621 @@ pub fn get_session_audio_info(
         mime_type: mime.to_string(),
         file_size,
     }))
+}
+
+fn sanitize_export_filename(title: Option<&str>, id: &str, ext: &str) -> String {
+    let normalized_ext = ext.trim().trim_start_matches('.').to_ascii_lowercase();
+    let fallback_ext = if normalized_ext.is_empty() {
+        "wav"
+    } else {
+        normalized_ext.as_str()
+    };
+
+    let raw_stem = title.unwrap_or("").trim();
+    let mut cleaned = String::with_capacity(raw_stem.len());
+    let mut prev_space = false;
+    for ch in raw_stem.chars() {
+        let mapped = match ch {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '-',
+            c if c.is_control() => ' ',
+            c => c,
+        };
+        if mapped.is_whitespace() {
+            if !prev_space && !cleaned.is_empty() {
+                cleaned.push(' ');
+                prev_space = true;
+            }
+        } else {
+            cleaned.push(mapped);
+            prev_space = false;
+        }
+    }
+
+    let trimmed = cleaned.trim().trim_matches('.').trim();
+    let stem: String = trimmed
+        .chars()
+        .take(80)
+        .collect::<String>()
+        .trim()
+        .to_string();
+    let final_stem = if stem.is_empty() {
+        format!("session-{}", id)
+    } else {
+        stem
+    };
+    format!("{}.{}", final_stem, fallback_ext)
+}
+
+fn resolve_export_destination(selected: &Path, ext: &str) -> PathBuf {
+    let normalized_ext = ext.trim().trim_start_matches('.');
+    if selected.extension().is_none() && !normalized_ext.is_empty() {
+        selected.with_extension(normalized_ext)
+    } else {
+        selected.to_path_buf()
+    }
+}
+
+fn paths_refer_to_same_file(source: &Path, dest: &Path) -> bool {
+    if source == dest {
+        return true;
+    }
+    let Ok(src_canon) = fs::canonicalize(source) else {
+        return false;
+    };
+    if let Ok(dest_canon) = fs::canonicalize(dest) {
+        return src_canon == dest_canon;
+    }
+    if let (Some(dest_parent), Some(dest_name)) = (dest.parent(), dest.file_name()) {
+        if let Ok(parent_canon) = fs::canonicalize(dest_parent) {
+            return src_canon == parent_canon.join(dest_name);
+        }
+    }
+    false
+}
+
+fn read_session_title_for_export(dir: &Path, id: &str) -> Option<String> {
+    let (_, json_path) = session_paths_for_read(dir, id);
+    let json_str = fs::read_to_string(json_path).ok()?;
+    let value: Value = serde_json::from_str(&json_str).ok()?;
+    value
+        .get("title")
+        .and_then(|v| v.as_str())
+        .map(str::to_string)
+}
+
+fn copy_session_audio_to_path(
+    dir: &Path,
+    id: &str,
+    dest: &Path,
+) -> Result<AudioExportResult, String> {
+    validate_id(id)?;
+    let Some((source_path, _)) = find_session_audio(dir, id) else {
+        return Err("AUDIO_EXPORT_NOT_FOUND".to_string());
+    };
+    let source_size = fs::metadata(&source_path)
+        .map_err(|e| format!("Read audio metadata failed: {}", e))?
+        .len();
+    if source_size == 0 {
+        return Err("AUDIO_EXPORT_EMPTY".to_string());
+    }
+
+    let extension = source_path
+        .extension()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_ascii_lowercase();
+    let resolved_dest = resolve_export_destination(dest, &extension);
+
+    if paths_refer_to_same_file(&source_path, &resolved_dest) {
+        return Err("AUDIO_EXPORT_SAME_PATH".to_string());
+    }
+    if let Some(parent) = resolved_dest.parent() {
+        if !parent.as_os_str().is_empty() && !parent.exists() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("Cannot create export directory: {}", e))?;
+        }
+    }
+
+    let copied_bytes = fs::copy(&source_path, &resolved_dest)
+        .map_err(|e| format!("Audio export copy failed: {}", e))?;
+    let file_name = resolved_dest
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_string();
+
+    Ok(AudioExportResult {
+        destination_path: resolved_dest.to_string_lossy().to_string(),
+        file_name,
+        file_size: copied_bytes,
+        extension,
+    })
+}
+
+#[tauri::command]
+pub async fn export_session_audio(
+    app: AppHandle,
+    id: String,
+    dialog_title: Option<String>,
+) -> Result<Option<AudioExportResult>, String> {
+    validate_id(&id)?;
+    let dir = sessions_dir(&app)?;
+    let Some((source_path, _)) = find_session_audio(&dir, &id) else {
+        return Err("AUDIO_EXPORT_NOT_FOUND".to_string());
+    };
+    let source_size = fs::metadata(&source_path)
+        .map_err(|e| format!("Read audio metadata failed: {}", e))?
+        .len();
+    if source_size == 0 {
+        return Err("AUDIO_EXPORT_EMPTY".to_string());
+    }
+
+    let ext = source_path
+        .extension()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_ascii_lowercase();
+    let title = read_session_title_for_export(&dir, &id);
+    let suggested_name = sanitize_export_filename(title.as_deref(), &id, &ext);
+    let prompt_title = dialog_title
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("Export audio")
+        .to_string();
+
+    use tauri_plugin_dialog::DialogExt;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let mut builder = app
+        .dialog()
+        .file()
+        .set_title(&prompt_title)
+        .set_file_name(&suggested_name);
+    if !ext.is_empty() {
+        builder = builder.add_filter("Audio", &[ext.as_str()]);
+    }
+    builder.save_file(move |file| {
+        let _ = tx.send(file);
+    });
+
+    let Some(file_path) = rx.await.map_err(|e| e.to_string())? else {
+        return Ok(None);
+    };
+    let dest_path = file_path
+        .into_path()
+        .map_err(|e| format!("Invalid export destination: {}", e))?;
+
+    let result =
+        tokio::task::spawn_blocking(move || copy_session_audio_to_path(&dir, &id, &dest_path))
+            .await
+            .map_err(|e| e.to_string())??;
+
+    Ok(Some(result))
+}
+
+fn build_session_transcript_bundle_txt(data: &SessionData) -> Option<String> {
+    let mut segment_lines = Vec::new();
+    let has_translation = !data.target_lang.trim().is_empty()
+        && !data.target_lang.eq_ignore_ascii_case("none")
+        && !data.target_lang.eq_ignore_ascii_case("off")
+        && !data.target_lang.eq_ignore_ascii_case(&data.source_lang);
+
+    for chunk in &data.chunks {
+        for seg in &chunk.segments {
+            let src = seg.src.trim();
+            let tgt = seg.tgt.trim();
+            if src.is_empty() && tgt.is_empty() {
+                continue;
+            }
+            let ts_tag = if seg.ts.trim().is_empty() {
+                String::new()
+            } else {
+                format!("[{}] ", seg.ts.trim())
+            };
+            let spk_tag = seg
+                .speaker
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|s| format!("(Speaker {}) ", s))
+                .unwrap_or_default();
+
+            let primary = if !src.is_empty() { src } else { tgt };
+            segment_lines.push(format!("{}{}{}", ts_tag, spk_tag, primary));
+            if has_translation && !tgt.is_empty() && tgt != primary {
+                segment_lines.push(format!("  -> {}", tgt));
+            }
+        }
+    }
+
+    if segment_lines.is_empty() {
+        return None;
+    }
+
+    let title = if data.title.trim().is_empty() {
+        data.id.as_str()
+    } else {
+        data.title.trim()
+    };
+    let mut out = Vec::new();
+    out.push(title.to_string());
+    out.push(format!(
+        "Engine: {} | {} -> {} | {} | {}",
+        data.engine,
+        data.source_lang,
+        data.target_lang,
+        data.created_at,
+        format_duration_str(data.duration_sec)
+    ));
+    out.push(String::new());
+    out.extend(segment_lines);
+    Some(out.join("\n"))
+}
+
+fn build_session_srt_for_zip(data: &SessionData) -> Option<String> {
+    let mut flat: Vec<&Segment> = data
+        .chunks
+        .iter()
+        .flat_map(|c| c.segments.iter())
+        .filter(|seg| !seg.tgt.trim().is_empty() || !seg.src.trim().is_empty())
+        .collect();
+    if flat.is_empty() {
+        return None;
+    }
+    flat.sort_by(|a, b| a.ts.cmp(&b.ts));
+    let mut out = String::new();
+    for (i, seg) in flat.iter().enumerate() {
+        let idx = (i + 1) as u32;
+        let start = seg.ts.clone();
+        let end = if i + 1 < flat.len() {
+            flat[i + 1].ts.clone()
+        } else {
+            add_seconds_hms(&seg.ts, 3)
+        };
+        let body = if !seg.tgt.trim().is_empty() {
+            seg.tgt.trim()
+        } else {
+            seg.src.trim()
+        };
+        out.push_str(&format!("{}\n{},000 --> {},000\n{}\n\n", idx, start, end, body));
+    }
+    Some(out)
+}
+
+fn collect_meeting_minutes_entries(data: &SessionData) -> Vec<(String, String)> {
+    let mut entries = Vec::new();
+    let fallback_lang = data
+        .meeting_minutes_lang
+        .as_deref()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty());
+    let fallback_minutes = data
+        .meeting_minutes
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    let push_if_present = |entries: &mut Vec<(String, String)>, lang: &str, text: Option<&str>| {
+        if let Some(body) = text.map(str::trim).filter(|s| !s.is_empty()) {
+            entries.push((
+                format!("meeting-minutes/meeting-minutes-{}.md", lang),
+                format!("{}\n", body),
+            ));
+        }
+    };
+
+    let ja_text = data
+        .meeting_minutes_ja
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| {
+            if fallback_lang.as_deref() == Some("ja") {
+                fallback_minutes
+            } else {
+                None
+            }
+        });
+    push_if_present(&mut entries, "ja", ja_text);
+
+    let vi_text = data
+        .meeting_minutes_vi
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| {
+            let is_explicit_other = matches!(fallback_lang.as_deref(), Some("ja") | Some("en"));
+            if !is_explicit_other && (fallback_lang.as_deref() == Some("vi") || fallback_lang.is_none()) {
+                fallback_minutes
+            } else {
+                None
+            }
+        });
+    push_if_present(&mut entries, "vi", vi_text);
+
+    let en_text = data
+        .meeting_minutes_en
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| {
+            if fallback_lang.as_deref() == Some("en") {
+                fallback_minutes
+            } else {
+                None
+            }
+        });
+    push_if_present(&mut entries, "en", en_text);
+
+    if let (Some(lang), Some(body)) = (fallback_lang.as_deref(), fallback_minutes) {
+        if !matches!(lang, "ja" | "vi" | "en" | "") {
+            let clean_lang: String = lang
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+                .collect();
+            if !clean_lang.is_empty() {
+                push_if_present(&mut entries, &clean_lang, Some(body));
+            }
+        }
+    }
+
+    entries
+}
+
+struct SessionZipPlan {
+    title: Option<String>,
+    audio: Option<(PathBuf, String)>,
+    transcript_txt: Option<String>,
+    transcript_srt: Option<String>,
+    legacy_transcript_md: Option<String>,
+    minutes: Vec<(String, String)>,
+}
+
+fn prepare_session_zip_plan(
+    dir: &Path,
+    id: &str,
+    version_index: Option<usize>,
+) -> Result<SessionZipPlan, String> {
+    validate_id(id)?;
+    let (md_path, json_path) = session_paths_for_read(dir, id);
+
+    let audio = find_session_audio(dir, id).and_then(|(path, _)| {
+        let size = fs::metadata(&path).ok()?.len();
+        if size == 0 {
+            return None;
+        }
+        let ext = path
+            .extension()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_ascii_lowercase();
+        Some((path, ext))
+    });
+
+    if json_path.exists() {
+        let json_str =
+            fs::read_to_string(&json_path).map_err(|e| format!("Read failed: {}", e))?;
+        let data: SessionData =
+            serde_json::from_str(&json_str).map_err(|e| format!("Parse failed: {}", e))?;
+        let data = apply_transcript_history_version(data, version_index)?;
+
+        let title = if data.title.trim().is_empty() {
+            None
+        } else {
+            Some(data.title.clone())
+        };
+        let transcript_txt = build_session_transcript_bundle_txt(&data);
+        let transcript_srt = build_session_srt_for_zip(&data);
+        let minutes = collect_meeting_minutes_entries(&data);
+
+        if audio.is_none()
+            && transcript_txt.is_none()
+            && transcript_srt.is_none()
+            && minutes.is_empty()
+        {
+            return Err("ZIP_EXPORT_EMPTY".to_string());
+        }
+
+        return Ok(SessionZipPlan {
+            title,
+            audio,
+            transcript_txt,
+            transcript_srt,
+            legacy_transcript_md: None,
+            minutes,
+        });
+    }
+
+    let legacy_path = record_file_for_read(dir, &format!("{}.md", id));
+    let fallback_legacy = if legacy_path.exists() {
+        legacy_path
+    } else {
+        md_path
+    };
+    let legacy_transcript_md = if fallback_legacy.exists() {
+        let raw = fs::read_to_string(&fallback_legacy)
+            .map_err(|e| format!("Read failed: {}", e))?;
+        if raw.trim().is_empty() {
+            None
+        } else {
+            Some(raw)
+        }
+    } else {
+        None
+    };
+
+    if audio.is_none() && legacy_transcript_md.is_none() {
+        return Err("ZIP_EXPORT_EMPTY".to_string());
+    }
+
+    Ok(SessionZipPlan {
+        title: None,
+        audio,
+        transcript_txt: None,
+        transcript_srt: None,
+        legacy_transcript_md,
+        minutes: Vec::new(),
+    })
+}
+
+fn export_session_zip_to_path(
+    dir: &Path,
+    id: &str,
+    version_index: Option<usize>,
+    dest: &Path,
+) -> Result<SessionZipExportResult, String> {
+    let plan = prepare_session_zip_plan(dir, id, version_index)?;
+    let resolved_dest = resolve_export_destination(dest, "zip");
+
+    if let Some((ref audio_path, _)) = plan.audio {
+        if paths_refer_to_same_file(audio_path, &resolved_dest) {
+            return Err("ZIP_EXPORT_INVALID_PATH".to_string());
+        }
+    }
+    if let Some(parent) = resolved_dest.parent() {
+        if !parent.as_os_str().is_empty() && !parent.exists() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("Cannot create export directory: {}", e))?;
+        }
+    }
+
+    let write_result = (|| -> Result<(bool, bool, usize), String> {
+        let file = fs::File::create(&resolved_dest)
+            .map_err(|e| format!("Cannot create zip file: {}", e))?;
+        let mut zip_writer = zip::ZipWriter::new(file);
+        let text_options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        let audio_options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored)
+            .large_file(true);
+
+        let mut included_audio = false;
+        if let Some((ref audio_path, ref ext)) = plan.audio {
+            let audio_filename = sanitize_export_filename(plan.title.as_deref(), id, ext);
+            let entry_name = format!("audio/{}", audio_filename);
+            zip_writer
+                .start_file(&entry_name, audio_options)
+                .map_err(|e| format!("Zip audio entry failed: {}", e))?;
+            let mut src_audio = fs::File::open(audio_path)
+                .map_err(|e| format!("Cannot read audio file: {}", e))?;
+            std::io::copy(&mut src_audio, &mut zip_writer)
+                .map_err(|e| format!("Zip audio copy failed: {}", e))?;
+            included_audio = true;
+        }
+
+        let mut included_transcript = false;
+        if let Some(ref txt) = plan.transcript_txt {
+            zip_writer
+                .start_file("transcript/transcript.txt", text_options)
+                .map_err(|e| format!("Zip transcript.txt failed: {}", e))?;
+            zip_writer
+                .write_all(txt.as_bytes())
+                .map_err(|e| format!("Write transcript.txt failed: {}", e))?;
+            included_transcript = true;
+        }
+        if let Some(ref srt) = plan.transcript_srt {
+            zip_writer
+                .start_file("transcript/transcript.srt", text_options)
+                .map_err(|e| format!("Zip transcript.srt failed: {}", e))?;
+            zip_writer
+                .write_all(srt.as_bytes())
+                .map_err(|e| format!("Write transcript.srt failed: {}", e))?;
+            included_transcript = true;
+        }
+        if let Some(ref legacy_md) = plan.legacy_transcript_md {
+            zip_writer
+                .start_file("transcript/transcript.md", text_options)
+                .map_err(|e| format!("Zip transcript.md failed: {}", e))?;
+            zip_writer
+                .write_all(legacy_md.as_bytes())
+                .map_err(|e| format!("Write transcript.md failed: {}", e))?;
+            included_transcript = true;
+        }
+
+        let included_minutes_count = plan.minutes.len();
+        for (entry_name, content) in &plan.minutes {
+            zip_writer
+                .start_file(entry_name, text_options)
+                .map_err(|e| format!("Zip {} failed: {}", entry_name, e))?;
+            zip_writer
+                .write_all(content.as_bytes())
+                .map_err(|e| format!("Write {} failed: {}", entry_name, e))?;
+        }
+
+        zip_writer
+            .finish()
+            .map_err(|e| format!("Finalize zip failed: {}", e))?;
+
+        Ok((included_audio, included_transcript, included_minutes_count))
+    })();
+
+    let (included_audio, included_transcript, included_minutes_count) = match write_result {
+        Ok(counts) => counts,
+        Err(err) => {
+            let _ = fs::remove_file(&resolved_dest);
+            return Err(err);
+        }
+    };
+
+    let file_size = fs::metadata(&resolved_dest)
+        .map_err(|e| format!("Read zip metadata failed: {}", e))?
+        .len();
+    let file_name = resolved_dest
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_string();
+
+    Ok(SessionZipExportResult {
+        destination_path: resolved_dest.to_string_lossy().to_string(),
+        file_name,
+        file_size,
+        included_audio,
+        included_transcript,
+        included_minutes_count,
+    })
+}
+
+#[tauri::command]
+pub async fn export_session_zip(
+    app: AppHandle,
+    id: String,
+    version_index: Option<usize>,
+    dialog_title: Option<String>,
+) -> Result<Option<SessionZipExportResult>, String> {
+    validate_id(&id)?;
+    let dir = sessions_dir(&app)?;
+    let plan = prepare_session_zip_plan(&dir, &id, version_index)?;
+    let suggested_name = sanitize_export_filename(plan.title.as_deref(), &id, "zip");
+    let prompt_title = dialog_title
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("Export record (.zip)")
+        .to_string();
+
+    use tauri_plugin_dialog::DialogExt;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_title(&prompt_title)
+        .set_file_name(&suggested_name)
+        .add_filter("ZIP Archive", &["zip"])
+        .save_file(move |file| {
+            let _ = tx.send(file);
+        });
+
+    let Some(file_path) = rx.await.map_err(|e| e.to_string())? else {
+        return Ok(None);
+    };
+    let dest_path = file_path
+        .into_path()
+        .map_err(|e| format!("Invalid export destination: {}", e))?;
+
+    let result = tokio::task::spawn_blocking(move || {
+        export_session_zip_to_path(&dir, &id, version_index, &dest_path)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
+    Ok(Some(result))
 }
 
 #[derive(Deserialize)]
@@ -8700,5 +9333,217 @@ mod tests {
             evaluate_gemini_translation_response("gemini-4-hydrogen", &valid_response, 2),
             GeminiTranslationResponseOutcome::Ok(items) if items == vec!["Xin chào", "Tạm biệt"]
         ));
+    }
+
+    #[test]
+    fn audio_export_sanitizes_filenames_and_copies_recording() {
+        assert_eq!(
+            sanitize_export_filename(
+                Some("  Weekly Sync: Q4 / Review* "),
+                "261217-1153",
+                "WAV"
+            ),
+            "Weekly Sync- Q4 - Review-.wav"
+        );
+        assert_eq!(
+            sanitize_export_filename(Some("..."), "261217-1153", "mp3"),
+            "session-261217-1153.mp3"
+        );
+        assert_eq!(
+            resolve_export_destination(Path::new("/tmp/meeting-export"), "wav"),
+            PathBuf::from("/tmp/meeting-export.wav")
+        );
+        assert_eq!(
+            resolve_export_destination(Path::new("/tmp/meeting-export.wav"), "wav"),
+            PathBuf::from("/tmp/meeting-export.wav")
+        );
+
+        let root =
+            std::env::temp_dir().join(format!("meet-minder-audio-export-{}", uuid::Uuid::new_v4()));
+        let audio = audio_dir(&root);
+        fs::create_dir_all(&audio).expect("create temp audio dir");
+        let src_path = audio.join("session-261217-1153.wav");
+        fs::write(&src_path, b"RIFFdemo-audio-bytes").expect("write source audio");
+
+        let dest_dir = root.join("exports");
+        let dest_path = dest_dir.join("custom-name");
+        let exported = copy_session_audio_to_path(&root, "261217-1153", &dest_path)
+            .expect("export audio succeeds");
+        assert_eq!(exported.file_name, "custom-name.wav");
+        assert_eq!(exported.extension, "wav");
+        assert_eq!(exported.file_size, 20);
+        assert_eq!(
+            fs::read(dest_dir.join("custom-name.wav")).expect("read exported audio"),
+            b"RIFFdemo-audio-bytes"
+        );
+
+        let same_err = copy_session_audio_to_path(&root, "261217-1153", &src_path)
+            .expect_err("exporting over source path should fail");
+        assert_eq!(same_err, "AUDIO_EXPORT_SAME_PATH");
+
+        let missing_err = copy_session_audio_to_path(&root, "261217-9999", &dest_path)
+            .expect_err("missing audio should fail");
+        assert_eq!(missing_err, "AUDIO_EXPORT_NOT_FOUND");
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn zip_export_bundles_audio_transcript_and_meeting_minutes() {
+        let root =
+            std::env::temp_dir().join(format!("meet-minder-zip-export-{}", uuid::Uuid::new_v4()));
+        let records = records_dir(&root);
+        let audio = audio_dir(&root);
+        fs::create_dir_all(&records).expect("create temp records dir");
+        fs::create_dir_all(&audio).expect("create temp audio dir");
+
+        let id = "261217-1202";
+        fs::write(audio.join(format!("session-{}.wav", id)), b"RIFFwav-payload")
+            .expect("write audio file");
+
+        let session = SessionData {
+            id: id.to_string(),
+            created_at: "2026-12-17T03:00:00Z".to_string(),
+            ended_at: None,
+            title: "Sprint Review: Q4".to_string(),
+            engine: "gemini".to_string(),
+            source_lang: "en".to_string(),
+            target_lang: "vi".to_string(),
+            duration_sec: 75,
+            chunks: vec![Chunk {
+                started_at: "2026-12-17T03:00:00Z".to_string(),
+                ended_at: None,
+                engine: "gemini".to_string(),
+                source_lang: "en".to_string(),
+                target_lang: "vi".to_string(),
+                segments: vec![Segment {
+                    ts: "00:00:05".to_string(),
+                    src: "Hello team".to_string(),
+                    tgt: "Xin chào cả nhóm".to_string(),
+                    speaker: Some("1".to_string()),
+                }],
+            }],
+            transcript_history: Vec::new(),
+            diagnostics: Vec::new(),
+            notes: None,
+            note_images: Vec::new(),
+            tags: Vec::new(),
+            customer_id: None,
+            project_id: None,
+            category: None,
+            scope: Some("work".to_string()),
+            meeting_minutes_template_id: None,
+            notes_by_minutes_template: HashMap::new(),
+            meeting_minutes: None,
+            meeting_minutes_lang: None,
+            meeting_minutes_ja: Some("# 議事録".to_string()),
+            meeting_minutes_vi: Some("# Biên bản cuộc họp".to_string()),
+            meeting_minutes_en: None,
+            retranscribed_at: None,
+            transcript_status: None,
+            transcript_error: None,
+        };
+        fs::write(
+            records.join(format!("session-{}.json", id)),
+            serde_json::to_string_pretty(&session).expect("serialize session"),
+        )
+        .expect("write session json");
+
+        let zip_dest = root.join("exports").join("Sprint Review- Q4");
+        let exported =
+            export_session_zip_to_path(&root, id, None, &zip_dest).expect("export zip succeeds");
+        assert_eq!(exported.file_name, "Sprint Review- Q4.zip");
+        assert!(exported.included_audio);
+        assert!(exported.included_transcript);
+        assert_eq!(exported.included_minutes_count, 2);
+
+        let zip_file =
+            fs::File::open(root.join("exports").join("Sprint Review- Q4.zip")).expect("open zip");
+        let mut archive = zip::ZipArchive::new(zip_file).expect("parse zip archive");
+
+        let mut names: Vec<String> = (0..archive.len())
+            .map(|i| archive.by_index(i).expect("zip entry").name().to_string())
+            .collect();
+        names.sort();
+        assert_eq!(
+            names,
+            vec![
+                "audio/Sprint Review- Q4.wav",
+                "meeting-minutes/meeting-minutes-ja.md",
+                "meeting-minutes/meeting-minutes-vi.md",
+                "transcript/transcript.srt",
+                "transcript/transcript.txt",
+            ]
+        );
+
+        let mut audio_bytes = Vec::new();
+        archive
+            .by_name("audio/Sprint Review- Q4.wav")
+            .expect("audio entry")
+            .read_to_end(&mut audio_bytes)
+            .expect("read audio entry");
+        assert_eq!(audio_bytes, b"RIFFwav-payload");
+
+        let mut txt_body = String::new();
+        archive
+            .by_name("transcript/transcript.txt")
+            .expect("txt entry")
+            .read_to_string(&mut txt_body)
+            .expect("read txt entry");
+        assert!(txt_body.contains("[00:00:05] (Speaker 1) Hello team"));
+        assert!(txt_body.contains("-> Xin chào cả nhóm"));
+
+        let mut vi_minutes = String::new();
+        archive
+            .by_name("meeting-minutes/meeting-minutes-vi.md")
+            .expect("vi minutes entry")
+            .read_to_string(&mut vi_minutes)
+            .expect("read vi minutes");
+        assert_eq!(vi_minutes, "# Biên bản cuộc họp\n");
+
+        let empty_lang_session = SessionData {
+            id: "261217-1203".to_string(),
+            created_at: "2026-12-17T03:05:00Z".to_string(),
+            ended_at: None,
+            title: "Legacy Minutes".to_string(),
+            engine: "gemini".to_string(),
+            source_lang: "en".to_string(),
+            target_lang: "vi".to_string(),
+            duration_sec: 10,
+            chunks: Vec::new(),
+            transcript_history: Vec::new(),
+            diagnostics: Vec::new(),
+            notes: None,
+            note_images: Vec::new(),
+            tags: Vec::new(),
+            customer_id: None,
+            project_id: None,
+            category: None,
+            scope: Some("work".to_string()),
+            meeting_minutes_template_id: None,
+            notes_by_minutes_template: HashMap::new(),
+            meeting_minutes: Some("# Fallback minutes".to_string()),
+            meeting_minutes_lang: Some(String::new()),
+            meeting_minutes_ja: None,
+            meeting_minutes_vi: None,
+            meeting_minutes_en: None,
+            retranscribed_at: None,
+            transcript_status: None,
+            transcript_error: None,
+        };
+        let fallback_entries = collect_meeting_minutes_entries(&empty_lang_session);
+        assert_eq!(
+            fallback_entries,
+            vec![(
+                "meeting-minutes/meeting-minutes-vi.md".to_string(),
+                "# Fallback minutes\n".to_string()
+            )]
+        );
+
+        let empty_err = export_session_zip_to_path(&root, "261217-9999", None, &zip_dest)
+            .expect_err("empty session should fail");
+        assert_eq!(empty_err, "ZIP_EXPORT_EMPTY");
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

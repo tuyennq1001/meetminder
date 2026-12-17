@@ -44,6 +44,7 @@ regex = "1"
 # Model archive extraction (.tar.bz2) for downloaded Piper voices.
 tar = "0.4"
 bzip2 = "0.4"
+zip = { version = "4.6", default-features = false, features = ["deflate-flate2"] }
 
 # macOS: ScreenCaptureKit for system audio
 [target.'cfg(target_os = "macos")'.dependencies]

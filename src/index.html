@@ -365,6 +365,14 @@
           </button>
           <span id="session-viewer-title" class="session-viewer-title-text" data-i18n-title="session.edit" title="Nhấp để sửa thông tin cuộc họp"></span>
           <div id="session-viewer-normal-actions" class="session-viewer-actions">
+            <button type="button" id="btn-session-export-zip" class="btn-secondary small session-zip-export-btn" aria-label="Xuất toàn bộ record (.zip: audio, transcript, meeting minutes)" title="Xuất toàn bộ record (.zip: audio, transcript, meeting minutes)">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="7 10 12 15 17 10" />
+                <line x1="12" y1="15" x2="12" y2="3" />
+              </svg>
+              <span data-zip-export-label>Xuất .zip</span>
+            </button>
             <button id="btn-session-edit-metadata" class="icon-btn small" data-i18n-title="session.edit" title="Sửa thông tin cuộc họp">
               <svg class="icon-pencil-yellow" width="13" height="13" viewBox="0 0 20 20">
                 <path d="M13.586 3.586a2 2 0 112.828 2.828l-.793.793-2.828-2.828.793-.793zM11.379 5.793L3 14.172V17h2.828l8.38-8.379-2.83-2.828z" />
@@ -387,6 +395,14 @@
           <span class="session-player-time" data-player-current>00:00</span>
           <input class="session-player-timeline" data-player-timeline type="range" min="0" max="0" step="0.1" value="0" data-i18n-aria-label="session.playerTimelineAria" aria-label="Timeline bản ghi âm" />
           <span class="session-player-time" data-player-duration>00:00</span>
+          <button type="button" id="btn-session-export-audio" class="btn-secondary small session-player-export-btn" aria-label="Xuất file ghi âm" title="Xuất file ghi âm" disabled>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="7 10 12 15 17 10" />
+              <line x1="12" y1="15" x2="12" y2="3" />
+            </svg>
+            <span data-audio-export-label>Xuất audio</span>
+          </button>
         </div>
 
         <!-- 3-Tab Bar: Minutes | Notes | Logs + Metadata Bar -->
