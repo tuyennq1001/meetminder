@@ -38,6 +38,7 @@ import {
 import {
     initShell, setActivity, getActivity, setLiveBadge, bindMenu, initWindowModes,
 } from './ui-shell.js';
+import { NotificationCenter } from './notification-center.js';
 
 const { invoke, Channel, convertFileSrc } = window.__TAURI__.core;
 const { getCurrentWindow } = window.__TAURI__.window;
@@ -251,6 +252,12 @@ class App {
             this.transcriptUI = new TranscriptUI(transcriptContainer);
             this.transcriptUI.onToast = (msg, type) => this._showToast(msg, type);
             this.transcriptUI.onActivity = () => this._resetInactivityTimer();
+
+            this.notificationCenter = new NotificationCenter({
+                t: (k, vars) => t(k, vars),
+                onTriggerAction: (payload) => this._handleNotificationAction(payload),
+            });
+            this.notificationCenter.mount();
 
             // Init session store — one session file lives across many Start/Pause
             // cycles; it autosaves while recording and finalizes on Stop or app close.
@@ -991,6 +998,7 @@ class App {
                 return;
             }
             applyLocale(nextLocale);
+            this.notificationCenter?.render();
             this._refreshLiveMemoTemplateLanguage(nextLocale);
             this._updateStartButton();
             this._refreshNetworkAlertBanner();
@@ -1406,13 +1414,7 @@ class App {
             }
             const task = this._backgroundSessionSave;
             if (task && task.status === 'saved' && task.id) {
-                if (this._currentViewedSession && !await this._resolveActiveSessionTextEdit()) return;
-                if (getActivity() !== 'library') {
-                    this._suppressNextShowSessions = true;
-                    setActivity('library');
-                }
-                await this._showSessions();
-                await this._openSession(task.id);
+                await this._openSessionFromNotification(task.id);
             }
         });
 
@@ -1431,17 +1433,7 @@ class App {
                 this._hideMinutesProgress();
             }
 
-            if (this._currentViewedSession && !await this._resolveActiveSessionTextEdit()) return;
-            if (getActivity() !== 'library') {
-                this._suppressNextShowSessions = true;
-                setActivity('library');
-            }
-
-            if (!await this._openSession(targetId)) return;
-            await this._switchSessionTab('minutes');
-            if (targetLang) {
-                await this._switchMinutesSubtab(targetLang);
-            }
+            await this._openSessionFromNotification(targetId, 'minutes', targetLang);
 
             const editorEl = document.getElementById('session-minutes-editor-container');
             if (editorEl && editorEl.style.display !== 'none') {
@@ -3489,6 +3481,7 @@ class App {
     _applySettings(settings) {
         const appLocale = normalizeLocale(settings.app_language);
         applyLocale(appLocale);
+        this.notificationCenter?.render();
         this._updateStartButton();
         const appLanguageSelect = document.getElementById('select-app-language');
         if (appLanguageSelect && appLanguageSelect.value !== appLocale) {
@@ -6051,6 +6044,42 @@ class App {
         });
     }
 
+    async _handleNotificationAction(payload) {
+        if (!payload || typeof payload !== 'object') return false;
+        switch (payload.type) {
+            case 'open_session':
+                return this._openSessionFromNotification(
+                    payload.sessionId,
+                    payload.tab || null,
+                    payload.minutesLang || null,
+                );
+            case 'retry_git':
+                return this._runGitBackup({ manual: true, push: true });
+            case 'relaunch_update':
+                return this._relaunchApp();
+            default:
+                return false;
+        }
+    }
+
+    async _openSessionFromNotification(sessionId, tab = null, minutesLang = null) {
+        if (!sessionId) return false;
+        if (this._currentViewedSession && !await this._resolveActiveSessionTextEdit()) return false;
+        if (getActivity() !== 'library') {
+            this._suppressNextShowSessions = true;
+            setActivity('library');
+        }
+        await this._showSessions();
+        if (!await this._openSession(sessionId)) return false;
+        if (tab) {
+            await this._switchSessionTab(tab);
+        }
+        if (tab === 'minutes' && minutesLang) {
+            await this._switchMinutesSubtab(minutesLang);
+        }
+        return true;
+    }
+
     _renderBackgroundSessionSave() {
         const bar = document.getElementById('session-save-floating-bar');
         const spinner = document.getElementById('session-save-floating-spinner');
@@ -6105,6 +6134,19 @@ class App {
             close.setAttribute('aria-label', t('common.close'));
         }
         this._updateFloatingBarsPosition();
+        const saveKey = task.id ? `save:${task.id}` : 'save:pending';
+        this.notificationCenter?.upsert(saveKey, {
+            kind: 'save',
+            status: isFailed ? 'error' : (isSaved ? 'done' : 'running'),
+            title: title?.textContent || '',
+            detail: status?.textContent || '',
+            unread: isSaved || isFailed,
+            actionLabel: isSaved ? t('notif.action.openLog') : (isFailed && task.store ? t('session.backgroundSave.retry') : null),
+            actionPayload: isSaved && task.id
+                ? { type: 'open_session', sessionId: task.id }
+                : null,
+            onAction: isFailed && task.store ? () => this._retryBackgroundSessionSave() : null,
+        });
     }
 
     _hideBackgroundSessionSave(force = false) {
@@ -10537,6 +10579,26 @@ class App {
                     source: manual ? 'Manual' : 'Schedule',
                 });
             }
+            if (result.warning) {
+                const warnMsg = result.committed
+                    ? t('settings.gitCommitPushFailed', { error: this._localizeGitPushError(result.warning) })
+                    : this._localizeGitPushError(result.warning);
+                this.notificationCenter?.upsert('git:backup', {
+                    kind: 'git',
+                    status: 'error',
+                    title: t('notif.git.failedTitle'),
+                    detail: warnMsg,
+                    actionLabel: t('session.backgroundSave.retry'),
+                    actionPayload: { type: 'retry_git' },
+                });
+            } else if (result.committed || result.pushed) {
+                this.notificationCenter?.upsert('git:backup', {
+                    kind: 'git',
+                    status: 'done',
+                    title: t('notif.git.doneTitle'),
+                    detail: result.message || '',
+                });
+            }
             if (manual) {
                 const message = result.warning
                     ? (result.committed
@@ -10555,6 +10617,14 @@ class App {
                 });
             }
             if (manual) this._showToast(t('settings.gitBackupFailed', { error: err }), 'error');
+            this.notificationCenter?.upsert('git:backup', {
+                kind: 'git',
+                status: 'error',
+                title: t('notif.git.failedTitle'),
+                detail: this._redactSensitiveError(String(err)),
+                actionLabel: t('session.backgroundSave.retry'),
+                actionPayload: { type: 'retry_git' },
+            });
             const statusEl = document.getElementById('git-backup-status');
             if (statusEl) {
                 statusEl.classList.add('is-error');
@@ -10582,6 +10652,14 @@ class App {
             this._recordGitPushHistory(repo, { result, source: 'Schedule' });
             localStorage.setItem(this._gitBackupStorageKey(repo, 'push'), String(Date.now()));
             if (result.warning) {
+                this.notificationCenter?.upsert('git:backup', {
+                    kind: 'git',
+                    status: 'error',
+                    title: t('notif.git.failedTitle'),
+                    detail: this._localizeGitPushError(result.warning),
+                    actionLabel: t('session.backgroundSave.retry'),
+                    actionPayload: { type: 'retry_git' },
+                });
                 const statusEl = document.getElementById('git-backup-status');
                 if (statusEl) {
                     statusEl.classList.add('is-error');
@@ -10593,6 +10671,14 @@ class App {
         } catch (err) {
             localStorage.setItem(this._gitBackupStorageKey(repo, 'push'), String(Date.now()));
             this._recordGitPushHistory(repo, { source: 'Schedule', error: String(err) });
+            this.notificationCenter?.upsert('git:backup', {
+                kind: 'git',
+                status: 'error',
+                title: t('notif.git.failedTitle'),
+                detail: this._localizeGitPushError(err),
+                actionLabel: t('session.backgroundSave.retry'),
+                actionPayload: { type: 'retry_git' },
+            });
             const statusEl = document.getElementById('git-backup-status');
             if (statusEl) {
                 statusEl.classList.add('is-error');
@@ -13357,6 +13443,21 @@ Hãy phân tích toàn bộ chuỗi cuộc họp trên và tạo một BẢN T�
         if (floatingFill) floatingFill.style.width = `${percent}%`;
         if (floatingPct) floatingPct.textContent = `${percent}%`;
 
+        const activeId = this._activeRetranscribe?.id;
+        if (activeId) {
+            this.notificationCenter?.upsert(`retranscript:${activeId}`, {
+                kind: 'retranscript',
+                status: 'running',
+                title: currentTitle || t('notif.retranscript.runningTitle'),
+                detail: text,
+                progress: percent,
+                unread: false,
+                actionLabel: t('notif.action.viewDetails'),
+                actionPayload: { type: 'expand_retranscript' },
+                onAction: () => this._expandRetranscript(),
+            });
+        }
+
         const order = ['upload', 'transcribe', 'save', 'minutes'];
         document.querySelectorAll('[data-retranscript-step]').forEach(step => {
             const index = order.indexOf(step.dataset.retranscriptStep);
@@ -13404,6 +13505,16 @@ Hãy phân tích toàn bộ chuỗi cuộc họp trên và tạo một BẢN T�
             status.classList.add('is-error');
             status.textContent = this._redactSensitiveError(error || t('retranscript.modal.unknownError'));
         }
+        const failedId = this._lastRetranscriptTargetId || this._currentViewedSession?.id || 'last';
+        this.notificationCenter?.upsert(`retranscript:${failedId}`, {
+            kind: 'retranscript',
+            status: 'error',
+            title: isImport ? t('retranscript.modal.importFailed') : t('retranscript.modal.failed'),
+            detail: this._redactSensitiveError(error || t('retranscript.modal.unknownError')),
+            actionLabel: failedId !== 'last' ? t('notif.action.openLog') : null,
+            actionPayload: failedId !== 'last' ? { type: 'open_session', sessionId: failedId } : null,
+            onAction: null,
+        });
         if (errorCopy) {
             errorCopy.style.display = 'inline-flex';
             errorCopy.title = t('retranscript.modal.copyError');
@@ -13529,6 +13640,16 @@ Hãy phân tích toàn bộ chuỗi cuộc họp trên và tạo một BẢN T�
             floatingCancel.title = t('common.close');
             floatingCancel.textContent = '✕';
         }
+        this.notificationCenter?.upsert(`retranscript:${id}`, {
+            kind: 'retranscript',
+            status: 'done',
+            title: titleText || t('retranscript.floating.doneWithMinutes'),
+            detail: t('notif.retranscript.doneDetail'),
+            progress: 100,
+            actionLabel: t('notif.action.openLog'),
+            actionPayload: { type: 'open_session', sessionId: id },
+            onAction: null,
+        });
     }
 
     _hideRetranscriptProgress() {
@@ -13605,6 +13726,20 @@ Hãy phân tích toàn bộ chuỗi cuộc họp trên và tạo một BẢN T�
         if (floatingStatus) floatingStatus.textContent = text;
         if (floatingFill) floatingFill.style.width = `${percent}%`;
         if (floatingPct) floatingPct.textContent = `${percent}%`;
+
+        const activeGen = this._activeMinutesGeneration;
+        if (activeGen?.id) {
+            this.notificationCenter?.upsert(`minutes:${activeGen.id}:${lang}`, {
+                kind: 'minutes',
+                status: 'running',
+                title: tForLocale(uiLocale, 'minutes.floating.generating', { lang: langName }),
+                detail: text,
+                progress: percent,
+                unread: false,
+                actionLabel: t('notif.action.viewMinutes'),
+                actionPayload: { type: 'open_session', sessionId: activeGen.id, tab: 'minutes', minutesLang: lang },
+            });
+        }
     }
 
     _showMinutesCompleted(sessionId, lang = 'ja') {
@@ -13639,6 +13774,16 @@ Hãy phân tích toàn bộ chuỗi cuộc họp trên và tạo một BẢN T�
         if (floatingStatus) floatingStatus.textContent = tForLocale(uiLocale, 'minutes.floating.viewDetails');
         if (floatingFill) floatingFill.style.width = '100%';
         if (floatingPct) floatingPct.textContent = '100%';
+
+        this.notificationCenter?.upsert(`minutes:${sessionId}:${lang}`, {
+            kind: 'minutes',
+            status: 'done',
+            title: tForLocale(uiLocale, 'minutes.floating.done', { lang: langName }),
+            detail: tForLocale(uiLocale, 'minutes.floating.viewDetails'),
+            progress: 100,
+            actionLabel: t('notif.action.viewMinutes'),
+            actionPayload: { type: 'open_session', sessionId, tab: 'minutes', minutesLang: lang },
+        });
 
         clearTimeout(this._minutesDismissTimeout);
         this._minutesDismissTimeout = setTimeout(() => {
@@ -13702,6 +13847,7 @@ Hãy phân tích toàn bộ chuỗi cuộc họp trên và tạo một BẢN T�
             });
         }
         const activeId = this._activeRetranscribe?.id;
+        if (activeId) this._lastRetranscriptTargetId = activeId;
         this._activeRetranscribe = null;
         this._hideRetranscriptProgress();
 
@@ -15931,6 +16077,14 @@ Lưu ý: Văn phong trang trọng, chuẩn mực công việc, rõ ràng, gãy g
         const stack = document.getElementById('floating-notification-stack');
         (stack || document.body).appendChild(banner);
         this._updateFloatingBarsPosition();
+        this.notificationCenter?.upsert(`update:${version}`, {
+            kind: 'update',
+            status: 'info',
+            title: t('updater.bannerTitle', { version }),
+            detail: t('updater.bannerSubtitle'),
+            actionLabel: t('updater.bannerRelaunch'),
+            actionPayload: { type: 'relaunch_update' },
+        });
 
         document.getElementById('btn-banner-relaunch')?.addEventListener('click', () => {
             this._relaunchApp();
@@ -16912,6 +17066,15 @@ Lưu ý: Văn phong trang trọng, chuẩn mực công việc, rõ ràng, gãy g
     }
 
     _showToast(message, type = 'success', action = null) {
+        if (type === 'error') {
+            this.notificationCenter?.upsert(null, {
+                kind: 'info',
+                status: 'error',
+                title: t('notif.error.toastTitle'),
+                detail: message,
+            });
+        }
+
         // Remove existing toast
         const existing = document.querySelector('.toast');
         if (existing) existing.remove();

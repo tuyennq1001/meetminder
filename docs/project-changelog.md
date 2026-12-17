@@ -6,6 +6,12 @@ Each release section is extracted automatically by `.github/workflows/release.ym
 
 Format: `## v<version> - <YYYY-MM-DD>` followed by content until the next `## v` heading.
 
+## v1.0.47 - 2026-12-17
+
+### Added
+
+- **Persistent Activity History popover**: Add a bell button next to the Pin button in the top toolbar that opens a localized (`vi`, `en`, `ja`) Activity History popover storing up to 50 recent background tasks and alerts (meeting saves, audio re-transcription/imports, Meeting Minutes generation, Git backup, app updates, and error notifications) in `localStorage` across app restarts, with All / Running / Failed filters, pointer cursors on interactive items, automatic badge clearing on open, and persistent deep-links/retry actions.
+
 ## v1.0.46 - 2026-12-17
 
 ### Fixed

@@ -129,6 +129,13 @@
 
         <!-- Right window control buttons -->
         <div class="window-controls">
+          <button id="btn-notifications" type="button" class="icon-btn notif-bell-btn" data-i18n-title="notif.bellTitle" data-i18n-aria-label="notif.bellTitle" title="Lịch sử hoạt động" aria-label="Lịch sử hoạt động" aria-haspopup="dialog" aria-expanded="false">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+              <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+            </svg>
+            <span id="notifications-badge" class="notif-badge" style="display:none">0</span>
+          </button>
           <button id="btn-pin" class="icon-btn" data-i18n-title="toolbar.pin" title="Ghim cửa sổ trên cùng (⌘P)">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M12 17v5" />
@@ -1474,6 +1481,35 @@
           <button type="button" id="btn-retranscript-abort" class="btn-danger small" data-i18n="common.cancel" data-i18n-title="retranscript.modal.cancelTooltip" title="Hủy bỏ tiến trình Re-transcript này">✕ Hủy bỏ</button>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Top-right Activity History Popover -->
+  <div id="notification-center-popover" class="notif-popover" style="display:none" role="dialog" aria-modal="false" aria-labelledby="notification-center-title">
+    <div class="notif-popover-header">
+      <div class="notif-popover-title-wrap">
+        <span id="notification-center-title" class="notif-popover-title" data-i18n="notif.title">Lịch sử hoạt động</span>
+        <span id="notification-center-running-pill" class="notif-running-pill" style="display:none"></span>
+      </div>
+      <div class="notif-popover-header-actions">
+        <button id="btn-notification-center-close" type="button" class="icon-btn small" data-i18n-title="common.close" data-i18n-aria-label="common.close" title="Đóng" aria-label="Đóng">✕</button>
+      </div>
+    </div>
+    <div class="notif-filter-bar" role="tablist">
+      <button type="button" class="notif-filter-tab active" data-notif-filter="all" role="tab" aria-selected="true">
+        <span data-i18n="notif.filterAll">Tất cả</span> (<span id="notif-count-all">0</span>)
+      </button>
+      <button type="button" class="notif-filter-tab" data-notif-filter="running" role="tab" aria-selected="false">
+        <span data-i18n="notif.filterRunning">Đang chạy</span> (<span id="notif-count-running">0</span>)
+      </button>
+      <button type="button" class="notif-filter-tab" data-notif-filter="error" role="tab" aria-selected="false">
+        <span data-i18n="notif.filterError">Cần xử lý</span> (<span id="notif-count-error">0</span>)
+      </button>
+    </div>
+    <div id="notification-center-list" class="notif-list"></div>
+    <div class="notif-popover-footer">
+      <span id="notification-center-footer-hint"></span>
+      <span>Esc</span>
     </div>
   </div>
 
