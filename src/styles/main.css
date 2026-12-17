@@ -2481,8 +2481,8 @@ input[type="range"]::-webkit-slider-thumb:hover {
 .toast {
   position: fixed;
   top: auto;
-  right: max(16px, env(safe-area-inset-right));
-  bottom: max(72px, calc(env(safe-area-inset-bottom) + 64px));
+  right: max(20px, env(safe-area-inset-right));
+  bottom: calc(max(20px, env(safe-area-inset-bottom)) + var(--floating-stack-offset, 0px));
   left: auto;
   transform: translateY(10px);
   padding: 6px 12px 6px 18px;
@@ -2492,7 +2492,7 @@ input[type="range"]::-webkit-slider-thumb:hover {
   pointer-events: auto;
   opacity: 0;
   transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-  z-index: 10000;
+  z-index: 10001;
   max-width: min(90vw, 520px);
   display: inline-flex;
   align-items: center;
@@ -2868,11 +2868,38 @@ input[type="range"]::-webkit-slider-thumb:hover {
   justify-content: flex-end;
   gap: 8px;
 }
-.retranscript-floating-bar {
+/* Unified bottom-right stack for persistent background cards, mini-player, and update banner */
+.floating-notification-stack {
   position: fixed;
-  right: 20px;
-  bottom: 20px;
-  z-index: 1000;
+  right: max(20px, env(safe-area-inset-right));
+  bottom: max(20px, env(safe-area-inset-bottom));
+  z-index: 1005;
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: flex-end;
+  gap: 10px;
+  max-width: calc(100vw - 40px);
+  pointer-events: none;
+}
+
+.floating-notification-stack > * {
+  position: relative;
+  right: auto;
+  bottom: auto;
+  left: auto;
+  margin: 0;
+  pointer-events: auto;
+  box-sizing: border-box;
+}
+
+#session-mini-player { order: 1; }
+#update-ready-banner { order: 2; }
+#session-save-floating-bar { order: 3; }
+#retranscript-floating-bar { order: 4; }
+#minutes-floating-bar { order: 5; }
+
+.retranscript-floating-bar {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -2883,18 +2910,17 @@ input[type="range"]::-webkit-slider-thumb:hover {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45), 0 0 12px rgba(168, 85, 247, 0.25);
   backdrop-filter: blur(12px);
   animation: modalFadeIn 0.2s ease-out;
-  min-width: 290px;
-  max-width: 380px;
-  transition: border-color 0.2s, box-shadow 0.2s, bottom 0.2s;
+  box-sizing: border-box;
+  transition: border-color 0.2s, box-shadow 0.2s;
 }
 
 /* Keep every background task card aligned, regardless of its title/status copy. */
 .retranscript-floating-bar,
 .minutes-floating-bar {
-  width: min(380px, calc(100vw - 40px));
+  width: min(420px, calc(100vw - 40px));
   min-width: 0;
   max-width: none;
-  height: 60px;
+  min-height: 60px;
 }
 .retranscript-floating-bar.is-completed {
   border-color: rgba(34, 197, 94, 0.5);
@@ -3054,10 +3080,7 @@ input[type="range"]::-webkit-slider-thumb:hover {
 
 /* ─── Minutes Floating Progress Bar ────────────────────────────── */
 .minutes-floating-bar {
-  position: fixed;
-  right: 20px;
-  bottom: 20px;
-  z-index: 1001;
+  position: relative;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -3068,18 +3091,26 @@ input[type="range"]::-webkit-slider-thumb:hover {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45), 0 0 12px rgba(168, 85, 247, 0.25);
   backdrop-filter: blur(12px);
   animation: modalFadeIn 0.2s ease-out;
-  min-width: 290px;
-  max-width: 380px;
+  box-sizing: border-box;
   cursor: pointer;
   user-select: none;
-  transition: border-color 0.2s, box-shadow 0.2s, bottom 0.2s, transform 0.15s;
+  transition: border-color 0.2s, box-shadow 0.2s, transform 0.15s;
 }
 
 @media (max-width: 560px) {
-  .retranscript-floating-bar,
-  .minutes-floating-bar {
+  .floating-notification-stack {
     right: 10px;
-    width: calc(100vw - 20px);
+    left: 10px;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    max-width: none;
+  }
+
+  .floating-notification-stack > *,
+  .retranscript-floating-bar,
+  .minutes-floating-bar,
+  .update-ready-banner {
+    width: 100%;
+    max-width: none;
   }
 }
 
@@ -3425,11 +3456,9 @@ input[type="range"]::-webkit-slider-thumb:hover {
 
 /* ─── Background Update Ready Notification Banner ─────── */
 .update-ready-banner {
-  position: fixed;
-  bottom: 24px;
-  right: 24px;
-  width: 440px;
-  max-width: calc(100vw - 48px);
+  position: relative;
+  width: min(420px, calc(100vw - 40px));
+  max-width: 100%;
   box-sizing: border-box;
   background: var(--md-sys-color-surface-container-high, #26292f);
   border: 1px solid var(--md-sys-color-primary-container, #54245b);
@@ -3439,7 +3468,6 @@ input[type="range"]::-webkit-slider-thumb:hover {
   display: flex;
   align-items: center;
   gap: 12px;
-  z-index: 1000;
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
   animation: slideInUp 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
@@ -4530,10 +4558,7 @@ input[type="range"]::-webkit-slider-thumb:hover {
 
 /* The mini-player stays visible while the user moves between Live, Logs and detail. */
 .session-mini-player {
-  position: fixed;
-  right: 20px;
-  bottom: 20px;
-  z-index: 1003;
+  position: relative;
   width: min(420px, calc(100vw - 40px));
   box-sizing: border-box;
   padding: 10px 12px;
@@ -4543,7 +4568,7 @@ input[type="range"]::-webkit-slider-thumb:hover {
   background: var(--md-sys-color-surface-container-high, #2b1f33);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45), 0 0 14px rgba(168, 85, 247, 0.24);
   backdrop-filter: blur(12px);
-  transition: border-color 0.2s, box-shadow 0.2s, bottom 0.2s, transform 0.15s;
+  transition: border-color 0.2s, box-shadow 0.2s, transform 0.15s;
 }
 
 .session-mini-player.is-active {
@@ -7911,8 +7936,8 @@ body.expanded #library-panel { padding: 8px 6%; }
 #session-notes-autosave-status {
   position: fixed;
   z-index: 9999;
-  right: max(16px, env(safe-area-inset-right));
-  bottom: max(16px, env(safe-area-inset-bottom));
+  right: max(20px, env(safe-area-inset-right));
+  bottom: calc(max(16px, env(safe-area-inset-bottom)) + var(--floating-stack-offset, 0px));
   max-width: min(80vw, 360px);
   padding: 7px 12px;
   border: 1px solid var(--border-light);
@@ -9446,9 +9471,7 @@ button.template-badge-pill:hover {
 
 @media (max-width: 560px) {
   .session-mini-player {
-    right: 10px;
-    left: 10px;
-    width: auto;
+    width: 100%;
   }
 
   .session-mini-player-body {

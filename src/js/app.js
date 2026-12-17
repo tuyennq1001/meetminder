@@ -6175,8 +6175,9 @@ class App {
                 this._backgroundSessionSaveDismissTimer = setTimeout(() => {
                     if (this._backgroundSessionSave === task) this._hideBackgroundSessionSave();
                 }, 8000);
+            } else {
+                this._showToast(t('session.endedAndSaved', { title: task.title }), 'success');
             }
-            this._showToast(t('session.endedAndSaved', { title: task.title }), 'success');
 
             // Refresh sessions list if user navigated to Meeting Logs (library) while save was in-flight
             if (getActivity() === 'library') {
@@ -6193,8 +6194,9 @@ class App {
             task.error = err?.message || String(err);
             if (this._backgroundSessionSave === task) {
                 this._renderBackgroundSessionSave();
+            } else {
+                this._showToast(t('session.saveFailed'), 'error');
             }
-            this._showToast(t('session.saveFailed'), 'error');
         }
     }
 
@@ -13568,17 +13570,15 @@ Hãy phân tích toàn bộ chuỗi cuộc họp trên và tạo một BẢN T�
     }
 
     _updateFloatingBarsPosition() {
-        const miniPlayer = document.getElementById('session-mini-player');
-        const saveBar = document.getElementById('session-save-floating-bar');
-        const retranscriptBar = document.getElementById('retranscript-floating-bar');
-        const minutesBar = document.getElementById('minutes-floating-bar');
-        const bars = [miniPlayer, saveBar, retranscriptBar, minutesBar];
-        let bottom = 20;
-        bars.forEach(bar => {
-            if (!bar || bar.style.display === 'none') return;
-            bar.style.bottom = `${bottom}px`;
-            bottom += Math.ceil(bar.getBoundingClientRect().height || 0) + 8;
-        });
+        const stack = document.getElementById('floating-notification-stack');
+        if (stack && !this._floatingStackObserver && typeof ResizeObserver === 'function') {
+            this._floatingStackObserver = new ResizeObserver(() => this._updateFloatingBarsPosition());
+            this._floatingStackObserver.observe(stack);
+        }
+        const height = stack ? Math.ceil(stack.getBoundingClientRect().height || 0) : 0;
+        const maxOffset = Math.max(0, (window.innerHeight || 0) - 140);
+        const offset = height > 0 ? Math.min(height + 10, maxOffset) : 0;
+        document.documentElement?.style.setProperty('--floating-stack-offset', `${offset}px`);
     }
 
     _setMinutesProgress(text, percent, lang = 'ja') {
@@ -15928,7 +15928,9 @@ Lưu ý: Văn phong trang trọng, chuẩn mực công việc, rõ ràng, gãy g
           </div>
         `;
 
-        document.body.appendChild(banner);
+        const stack = document.getElementById('floating-notification-stack');
+        (stack || document.body).appendChild(banner);
+        this._updateFloatingBarsPosition();
 
         document.getElementById('btn-banner-relaunch')?.addEventListener('click', () => {
             this._relaunchApp();
@@ -15969,7 +15971,10 @@ Lưu ý: Văn phong trang trọng, chuẩn mực công việc, rõ ràng, gãy g
         const banner = document.getElementById('update-ready-banner');
         if (banner) {
             banner.classList.add('is-closing');
-            setTimeout(() => banner.remove(), 250);
+            setTimeout(() => {
+                banner.remove();
+                this._updateFloatingBarsPosition();
+            }, 250);
         }
     }
 
