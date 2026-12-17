@@ -156,6 +156,12 @@ Các quy tắc đã chứng minh hữu ích trong Meet Minder:
 - Các floating progress card của tác vụ nền nên dùng chung kích thước và vị trí
   neo; copy dài cần ellipsis và chỉ co theo viewport nhỏ, để title/status thay
   đổi không làm card nhảy kích thước hoặc làm lệch các card đang xếp chồng.
+- Gom toàn bộ thông báo nổi góc màn hình (banner cập nhật, card tác vụ nền,
+  mini player) vào một stack dọc thống nhất để tự xếp chồng không đè lên nhau,
+  đồng thời đẩy toast/autosave pill lên phía trên chiều cao của stack thay vì
+  gắn `bottom` cố định độc lập.
+- Không phát đồng thời cả toast lẫn floating card cho cùng một sự kiện hoàn tất
+  hoặc lỗi (khi đã có card trạng thái lưu nền thì không bắn thêm toast trùng).
 - Message tiến trình từ backend phải đi qua lớp i18n của frontend trước khi
   hiển thị; không đưa operational copy theo một locale cố định thẳng vào UI.
 - Với hành động nguy hiểm, copy phải nói rõ phạm vi ảnh hưởng và nút phải nói
