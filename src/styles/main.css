@@ -4430,6 +4430,39 @@ input[type="range"]::-webkit-slider-thumb:hover {
   background: rgba(20, 20, 30, 0.2);
 }
 
+.session-player-export-btn,
+.session-zip-export-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.session-player-export-btn {
+  margin-left: 4px;
+}
+
+.session-player-export-btn:focus-visible,
+.session-zip-export-btn:focus-visible,
+.session-btn-action:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: 2px;
+}
+
+.session-btn-action.session-audio-export-action,
+.session-btn-action.session-zip-export-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 22px;
+}
+
+.session-btn-action:disabled {
+  opacity: 0.45;
+  cursor: not-allowed !important;
+}
+
 .markdown-file-icon {
   display: inline-block;
   width: 20px;

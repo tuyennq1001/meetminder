@@ -29,6 +29,13 @@ import { NotesEditor } from './notes-editor.js';
 import { clearRenderedSearch, searchRenderedText } from './viewer-search.js';
 import { applyLocale, normalizeLocale, t, tForLocale, formatDateTime } from './i18n.js';
 import { bindStorageOptimization } from './storage-optimization.js';
+import {
+    exportSessionAudioAction,
+    exportSessionZipAction,
+    getAudioExportText,
+    syncDetailAudioExportButton,
+    syncDetailZipExportButton,
+} from './audio-export.js';
 import { TRANSCRIPT_STATUS_FILTER_OPTIONS, getTranscriptStatus, persistTranscriptStatus, recoverInterruptedTranscriptStatuses, renderTranscriptStatusCell, transcriptStatusMatches } from './transcript-status.js';
 import {
     getStorageLocationChoice,
@@ -1354,6 +1361,14 @@ class App {
         document.getElementById('btn-session-retranscript')?.addEventListener('click', () => this._retranscribeCurrentSession());
         document.getElementById('btn-session-export-srt')?.addEventListener('click', () => this._exportCurrentSession('srt'));
         document.getElementById('btn-session-export-txt')?.addEventListener('click', () => this._exportCurrentSession('txt'));
+        document.getElementById('btn-session-export-audio')?.addEventListener('click', () => {
+            const cur = this._currentViewedSession;
+            if (cur) this._exportSessionAudio(cur.id, cur.isLegacy);
+        });
+        document.getElementById('btn-session-export-zip')?.addEventListener('click', () => {
+            const cur = this._currentViewedSession;
+            if (cur) this._exportSessionZip(cur.id);
+        });
 
         // Import audio controls
         document.getElementById('btn-open-import-audio')?.addEventListener('click', () => this._handleOpenImportAudio());
@@ -8327,6 +8342,8 @@ class App {
             this._renderSessionViewerMetadata(this._currentSessionJson);
             this._updateRetranscriptStatus(this._currentSessionJson);
         }
+        this._syncDetailAudioExportButton();
+        this._syncDetailZipExportButton();
     }
 
     async _setTranscriptStatus(id, status, error = null) {
@@ -8610,6 +8627,8 @@ class App {
         const duration = durationSec > 0 ? this._formatPlayerTime(durationSec) : '<span class="logs-empty-value">—</span>';
         const transcriptStatusCell = renderTranscriptStatusCell(session, t, value => this._esc(value), value => this._escAttr(value));
         const playButton = session.has_legacy_only || !session.has_audio ? '' : `<button type="button" class="session-btn-action session-audio-action" data-play-session="${this._escAttr(session.id)}" aria-label="${this._escAttr(t('logsTable.playTooltip'))}" title="${this._escAttr(t('logsTable.playTooltip'))}">▶</button>`;
+        const exportZipLabel = getAudioExportText('zipButtonTooltip');
+        const exportZipButton = `<button type="button" class="session-btn-action session-zip-export-action" data-export-zip-session="${this._escAttr(session.id)}" aria-label="${this._escAttr(exportZipLabel)}" title="${this._escAttr(exportZipLabel)}" ${this._exportingZipId === session.id ? 'disabled' : ''}><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></button>`;
         const editButton = session.has_legacy_only ? '' : `<button type="button" class="session-btn-action" data-edit-session="${this._escAttr(session.id)}" title="${this._escAttr(t('logsTable.editTooltip'))}">${PENCIL_YELLOW_ICON}</button>`;
 
         const scopeBadge = isAllScope
@@ -8626,7 +8645,7 @@ class App {
             <td class="logs-title-cell"><button type="button" class="logs-title-link" data-open-session="${this._escAttr(session.id)}">${scopeBadge}${this._esc(session.title || t('logsTable.untitled'))}</button></td>
             <td class="logs-date">${this._formatSessionDate(session.created_at)}</td>
             <td class="logs-duration">${duration}</td>${transcriptStatusCell}${customerTd}<td>${project}</td><td>${category}</td><td><div class="logs-tags" title="${this._escAttr(tagsTitle)}">${tags}</div></td>
-            <td><div class="logs-actions">${playButton}${editButton}<button type="button" class="session-btn-action" data-copy-session="${this._escAttr(session.id)}" title="${this._escAttr(t('logsTable.copyTooltip'))}">⧉</button><button type="button" class="session-delete-btn" data-delete-session="${this._escAttr(session.id)}" title="${this._escAttr(t('logsTable.deleteTooltip'))}"><svg class="session-delete-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="m19 6-1 14H6L5 6"/><path d="M10 11v5"/><path d="M14 11v5"/></svg></button></div></td>
+            <td><div class="logs-actions">${playButton}${exportZipButton}${editButton}<button type="button" class="session-btn-action" data-copy-session="${this._escAttr(session.id)}" title="${this._escAttr(t('logsTable.copyTooltip'))}">⧉</button><button type="button" class="session-delete-btn" data-delete-session="${this._escAttr(session.id)}" title="${this._escAttr(t('logsTable.deleteTooltip'))}"><svg class="session-delete-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="m19 6-1 14H6L5 6"/><path d="M10 11v5"/><path d="M14 11v5"/></svg></button></div></td>
         </tr>`;
     }
 
@@ -8825,6 +8844,10 @@ class App {
             event.stopPropagation();
             this._playSessionTTS(button.dataset.playSession, button.closest('tr')?.dataset.legacy === '1');
         }));
+        tableContainer.querySelectorAll('[data-export-zip-session]').forEach(button => button.addEventListener('click', (event) => {
+            event.stopPropagation();
+            this._exportSessionZip(button.dataset.exportZipSession);
+        }));
         tableContainer.querySelectorAll('[data-edit-session]').forEach(button => button.addEventListener('click', () => {
             const session = this._cachedSessions.find(item => item.id === button.dataset.editSession);
             if (session) this._editSessionMetadata(session);
@@ -8990,6 +9013,14 @@ class App {
             });
         });
 
+        // Export zip
+        listEl.querySelectorAll('.session-btn-action.export-zip').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                this._exportSessionZip(btn.dataset.id);
+            });
+        });
+
         // Copy session
         listEl.querySelectorAll('.session-btn-action.copy-session').forEach(btn => {
             btn.addEventListener('click', async (e) => {
@@ -9097,6 +9128,8 @@ class App {
         const playBtn = !s.has_legacy_only
             ? `<button type="button" class="session-btn-action play-tts" data-id="${this._escAttr(s.id)}" data-legacy="0" aria-label="${this._escAttr(t('logsTable.playTooltip'))}" title="${this._escAttr(t('logsTable.playTooltip'))}">▶</button>`
             : '';
+        const exportZipLabel = getAudioExportText('zipButtonTooltip');
+        const exportZipBtn = `<button type="button" class="session-btn-action session-zip-export-action export-zip" data-id="${this._escAttr(s.id)}" aria-label="${this._escAttr(exportZipLabel)}" title="${this._escAttr(exportZipLabel)}" ${this._exportingZipId === s.id ? 'disabled' : ''}><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></button>`;
         const editBtn = !s.has_legacy_only
             ? `<button type="button" class="session-btn-action edit-meta" data-id="${this._escAttr(s.id)}" title="${this._escAttr(t('logsTable.editTooltip'))}">${PENCIL_YELLOW_ICON}${this._esc(t('common.edit'))}</button>`
             : '';
@@ -9111,6 +9144,7 @@ class App {
                 <span class="session-item-title">${title}</span>
                 <div class="session-actions-inline">
                     ${playBtn}
+                    ${exportZipBtn}
                     ${editBtn}
                     <button type="button" class="session-btn-action copy-session" data-id="${this._escAttr(s.id)}" data-legacy="${s.has_legacy_only ? '1' : '0'}" title="${this._escAttr(t('logsTable.copyTooltip'))}">
                         <svg class="icon-copy-svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -15606,6 +15640,16 @@ Lưu ý: Văn phong trang trọng, chuẩn mực công việc, rõ ràng, gãy g
             if (duration) duration.textContent = this._formatPlayerTime(knownDuration);
         }
         this._currentViewedSession = { id, isLegacy };
+        const cachedSession = (this._cachedSessions || []).find(item => item.id === id);
+        this._currentSessionAudioState = {
+            id,
+            isLegacy,
+            hasAudio: !isLegacy && Boolean(cachedSession?.has_audio),
+            audioInfo: null,
+            isExporting: this._exportingAudioId === id,
+        };
+        this._syncDetailAudioExportButton();
+        this._syncDetailZipExportButton();
         this._selectedTranscriptVersion = 'current';
         const transcriptHistoryControl = document.getElementById('session-transcript-history-control');
         const transcriptHistorySelect = document.getElementById('session-transcript-version');
@@ -15675,7 +15719,20 @@ Lưu ý: Văn phong trang trọng, chuẩn mực công việc, rõ ràng, gãy g
                 const editLangsBtn = document.getElementById('btn-session-edit-langs');
                 if (editLangsBtn) editLangsBtn.style.display = '';
 
-                const result = await invoke('read_session', { id });
+                const [result, audioInfo] = await Promise.all([
+                    invoke('read_session', { id }),
+                    invoke('get_session_audio_info', { id }).catch(() => null),
+                ]);
+                if (this._currentViewedSession?.id === id) {
+                    this._currentSessionAudioState = {
+                        id,
+                        isLegacy: false,
+                        hasAudio: Boolean(audioInfo?.file_path),
+                        audioInfo,
+                        isExporting: this._exportingAudioId === id,
+                    };
+                    this._syncDetailAudioExportButton();
+                }
                 const json = result.json;
                 this._currentSessionJson = json;
                 this._updateRetranscriptStatus(json);
@@ -15837,6 +15894,82 @@ Lưu ý: Văn phong trang trọng, chuẩn mực công việc, rõ ràng, gãy g
         if (h > 0) return `${h}h ${m}m`;
         if (m > 0) return `${m}m`;
         return `${sec}s`;
+    }
+
+    _syncDetailAudioExportButton() {
+        const button = document.getElementById('btn-session-export-audio');
+        if (!button) return;
+        const state = this._currentSessionAudioState || {
+            isLegacy: Boolean(this._currentViewedSession?.isLegacy),
+            hasAudio: false,
+            audioInfo: null,
+            isExporting: false,
+        };
+        syncDetailAudioExportButton(
+            button,
+            {
+                ...state,
+                isExporting: Boolean(this._exportingAudioId && this._exportingAudioId === this._currentViewedSession?.id),
+            },
+            bytes => this._formatStorageBytes(bytes),
+        );
+    }
+
+    _syncDetailZipExportButton() {
+        const button = document.getElementById('btn-session-export-zip');
+        if (!button) return;
+        syncDetailZipExportButton(button, {
+            isExporting: Boolean(this._exportingZipId && this._exportingZipId === this._currentViewedSession?.id),
+        });
+    }
+
+    async _exportSessionZip(id) {
+        if (!id || this._exportingZipId || this._exportingAudioId) return;
+        const isActiveSession = id === sessionStore.id && (this.isRunning || this.isPaused);
+        let versionIndex = null;
+        if (this._currentViewedSession?.id === id) {
+            await this._flushMinutesAutosave();
+            await this._flushNotesAutosave();
+            const selectedHistoryMatch = String(this._selectedTranscriptVersion || 'current').match(/^history:(\d+)$/);
+            versionIndex = selectedHistoryMatch ? Number(selectedHistoryMatch[1]) : null;
+        }
+        return exportSessionZipAction({
+            id,
+            versionIndex,
+            isActiveSession,
+            invoke,
+            showToast: (message, type) => this._showToast(message, type),
+            onBusyChange: (busy) => {
+                this._exportingZipId = busy ? id : null;
+                this._syncDetailZipExportButton();
+                document.querySelectorAll(`[data-export-zip-session="${CSS.escape(id)}"], .session-btn-action.export-zip[data-id="${CSS.escape(id)}"]`)
+                    .forEach(button => {
+                        button.disabled = busy;
+                        button.setAttribute('aria-busy', busy ? 'true' : 'false');
+                    });
+            },
+        });
+    }
+
+    async _exportSessionAudio(id, isLegacy = false) {
+        if (!id || this._exportingAudioId || this._exportingZipId) return;
+        const isActiveSession = id === sessionStore.id && (this.isRunning || this.isPaused);
+        return exportSessionAudioAction({
+            id,
+            isLegacy,
+            isActiveSession,
+            invoke,
+            showToast: (message, type) => this._showToast(message, type),
+            onBusyChange: (busy) => {
+                this._exportingAudioId = busy ? id : null;
+                this._syncDetailAudioExportButton();
+                document.querySelectorAll(`[data-export-audio-session="${CSS.escape(id)}"], .session-btn-action.export-audio[data-id="${CSS.escape(id)}"]`)
+                    .forEach(button => {
+                        button.disabled = busy;
+                        button.setAttribute('aria-busy', busy ? 'true' : 'false');
+                    });
+            },
+        });
     }
 
     async _exportCurrentSession(format) {
