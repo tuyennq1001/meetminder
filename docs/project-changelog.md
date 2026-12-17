@@ -6,6 +6,12 @@ Each release section is extracted automatically by `.github/workflows/release.ym
 
 Format: `## v<version> - <YYYY-MM-DD>` followed by content until the next `## v` heading.
 
+## v1.0.49 - 2026-12-17
+
+### Fixed
+
+- **Meeting Logs table Actions column**: Remove the Copy action button (`⧉`) from the Logs table Actions column, widen the Actions column (`152px`) so all four remaining actions (`Play`, `Export .zip`, `Edit`, `Delete`) fit without clipping the Delete button on rows with audio, and render unavailable `Play` / `Edit` buttons in a disabled state with explanatory tooltips so action buttons stay consistently aligned across every row.
+
 ## v1.0.48 - 2026-12-17
 
 ### Added

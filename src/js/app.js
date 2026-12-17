@@ -8626,10 +8626,16 @@ class App {
         const durationSec = Number(session.duration_sec) || 0;
         const duration = durationSec > 0 ? this._formatPlayerTime(durationSec) : '<span class="logs-empty-value">—</span>';
         const transcriptStatusCell = renderTranscriptStatusCell(session, t, value => this._esc(value), value => this._escAttr(value));
-        const playButton = session.has_legacy_only || !session.has_audio ? '' : `<button type="button" class="session-btn-action session-audio-action" data-play-session="${this._escAttr(session.id)}" aria-label="${this._escAttr(t('logsTable.playTooltip'))}" title="${this._escAttr(t('logsTable.playTooltip'))}">▶</button>`;
+        const hasPlayableAudio = !session.has_legacy_only && Boolean(session.has_audio);
+        const noAudioLabel = session.has_legacy_only ? t('session.audioLegacyNoAudio') : t('session.audioNoRecording');
+        const playButton = hasPlayableAudio
+            ? `<button type="button" class="session-btn-action session-audio-action" data-play-session="${this._escAttr(session.id)}" aria-label="${this._escAttr(t('logsTable.playTooltip'))}" title="${this._escAttr(t('logsTable.playTooltip'))}">▶</button>`
+            : `<button type="button" class="session-btn-action session-audio-action" disabled aria-label="${this._escAttr(noAudioLabel)}" title="${this._escAttr(noAudioLabel)}">▶</button>`;
         const exportZipLabel = getAudioExportText('zipButtonTooltip');
         const exportZipButton = `<button type="button" class="session-btn-action session-zip-export-action" data-export-zip-session="${this._escAttr(session.id)}" aria-label="${this._escAttr(exportZipLabel)}" title="${this._escAttr(exportZipLabel)}" ${this._exportingZipId === session.id ? 'disabled' : ''}><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></button>`;
-        const editButton = session.has_legacy_only ? '' : `<button type="button" class="session-btn-action" data-edit-session="${this._escAttr(session.id)}" title="${this._escAttr(t('logsTable.editTooltip'))}">${PENCIL_YELLOW_ICON}</button>`;
+        const editButton = session.has_legacy_only
+            ? `<button type="button" class="session-btn-action" disabled aria-label="${this._escAttr(t('session.cannotEditLegacy'))}" title="${this._escAttr(t('session.cannotEditLegacy'))}">${PENCIL_YELLOW_ICON}</button>`
+            : `<button type="button" class="session-btn-action" data-edit-session="${this._escAttr(session.id)}" aria-label="${this._escAttr(t('logsTable.editTooltip'))}" title="${this._escAttr(t('logsTable.editTooltip'))}">${PENCIL_YELLOW_ICON}</button>`;
 
         const scopeBadge = isAllScope
             ? (session.scope === 'personal'
@@ -8645,7 +8651,7 @@ class App {
             <td class="logs-title-cell"><button type="button" class="logs-title-link" data-open-session="${this._escAttr(session.id)}">${scopeBadge}${this._esc(session.title || t('logsTable.untitled'))}</button></td>
             <td class="logs-date">${this._formatSessionDate(session.created_at)}</td>
             <td class="logs-duration">${duration}</td>${transcriptStatusCell}${customerTd}<td>${project}</td><td>${category}</td><td><div class="logs-tags" title="${this._escAttr(tagsTitle)}">${tags}</div></td>
-            <td><div class="logs-actions">${playButton}${exportZipButton}${editButton}<button type="button" class="session-btn-action" data-copy-session="${this._escAttr(session.id)}" title="${this._escAttr(t('logsTable.copyTooltip'))}">⧉</button><button type="button" class="session-delete-btn" data-delete-session="${this._escAttr(session.id)}" title="${this._escAttr(t('logsTable.deleteTooltip'))}"><svg class="session-delete-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="m19 6-1 14H6L5 6"/><path d="M10 11v5"/><path d="M14 11v5"/></svg></button></div></td>
+            <td><div class="logs-actions">${playButton}${exportZipButton}${editButton}<button type="button" class="session-delete-btn" data-delete-session="${this._escAttr(session.id)}" aria-label="${this._escAttr(t('logsTable.deleteTooltip'))}" title="${this._escAttr(t('logsTable.deleteTooltip'))}"><svg class="session-delete-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="m19 6-1 14H6L5 6"/><path d="M10 11v5"/><path d="M14 11v5"/></svg></button></div></td>
         </tr>`;
     }
 
@@ -8852,20 +8858,7 @@ class App {
             const session = this._cachedSessions.find(item => item.id === button.dataset.editSession);
             if (session) this._editSessionMetadata(session);
         }));
-        tableContainer.querySelectorAll('[data-copy-session]').forEach(button => button.addEventListener('click', () => this._copySession(button.dataset.copySession, button.closest('tr').dataset.legacy === '1')));
         tableContainer.querySelectorAll('[data-delete-session]').forEach(button => button.addEventListener('click', () => this._deleteSessionFromTable(button.dataset.deleteSession)));
-    }
-
-    async _copySession(id, isLegacy) {
-        try {
-            const text = isLegacy ? await invoke('read_legacy_session', { id }) : (await invoke('read_session', { id })).md;
-            if (text) {
-                await navigator.clipboard.writeText(text);
-                this._showToast(t('logsTable.copySuccess'), 'success');
-            }
-        } catch (err) {
-            this._showToast(t('session.copyFailed', { error: err }), 'error');
-        }
     }
 
     async _deleteSessionFromTable(id) {
@@ -9021,33 +9014,6 @@ class App {
             });
         });
 
-        // Copy session
-        listEl.querySelectorAll('.session-btn-action.copy-session').forEach(btn => {
-            btn.addEventListener('click', async (e) => {
-                e.stopPropagation();
-                const id = btn.dataset.id;
-                const legacy = btn.dataset.legacy === '1';
-                try {
-                    let text = '';
-                    if (legacy) {
-                        text = await invoke('read_legacy_session', { id });
-                    } else {
-                        const res = await invoke('read_session', { id });
-                        text = res.md;
-                    }
-                    if (text) {
-                        await navigator.clipboard.writeText(text);
-                        this._showToast(t('logsTable.copySuccess'), 'success');
-                        const orig = btn.innerHTML;
-                        btn.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#85e0a3" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>`;
-                        setTimeout(() => { if (btn) btn.innerHTML = orig; }, 1500);
-                    }
-                } catch (err) {
-                    this._showToast(t('session.copyFailed', { error: err }), 'error');
-                }
-            });
-        });
-
         // Delete
         listEl.querySelectorAll('.session-delete-btn').forEach(btn => {
             btn.addEventListener('click', async (e) => {
@@ -9146,12 +9112,6 @@ class App {
                     ${playBtn}
                     ${exportZipBtn}
                     ${editBtn}
-                    <button type="button" class="session-btn-action copy-session" data-id="${this._escAttr(s.id)}" data-legacy="${s.has_legacy_only ? '1' : '0'}" title="${this._escAttr(t('logsTable.copyTooltip'))}">
-                        <svg class="icon-copy-svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-                            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-                        </svg>
-                    </button>
                     <button type="button" class="session-delete-btn" data-id="${this._escAttr(s.id)}" title="${this._escAttr(t('logsTable.deleteTooltip'))}"><svg class="session-delete-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="m19 6-1 14H6L5 6"/><path d="M10 11v5"/><path d="M14 11v5"/></svg></button>
                 </div>
             </div>
