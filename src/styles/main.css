@@ -3869,7 +3869,7 @@ input[type="range"]::-webkit-slider-thumb:hover {
 .logs-col-tag { width: 14%; }
 .logs-col-duration { width: 96px; }
 .logs-col-transcript-status { width: 150px; }
-.logs-col-actions { width: 142px; }
+.logs-col-actions { width: 152px; }
 
 .transcript-status-badge {
   display: inline-flex;
@@ -3945,7 +3945,7 @@ input[type="range"]::-webkit-slider-thumb:hover {
 }
 
 .logs-col-actions-header {
-  min-width: 124px;
+  min-width: 152px;
 }
 
 .logs-filter-row td {
@@ -4100,6 +4100,25 @@ input[type="range"]::-webkit-slider-thumb:hover {
   align-items: center;
   gap: 4px;
   min-width: max-content;
+}
+
+.logs-actions .session-btn-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 24px;
+  padding: 0 7px;
+  box-sizing: border-box;
+}
+
+.logs-actions .session-btn-action .icon-pencil-yellow {
+  margin-right: 0 !important;
+}
+
+.logs-actions .session-delete-btn {
+  width: 24px;
+  height: 24px;
 }
 
 .logs-tags {
@@ -4823,13 +4842,13 @@ input.session-player-timeline:focus-visible {
   -webkit-app-region: no-drag;
 }
 
-.session-btn-action:hover {
+.session-btn-action:hover:not(:disabled) {
   background: var(--bg-hover);
   color: var(--text-primary);
   border-color: rgba(255, 255, 255, 0.25);
 }
 
-.session-btn-action.play-tts:hover {
+.session-btn-action.play-tts:hover:not(:disabled) {
   background: var(--md-sys-color-success-container);
   color: var(--md-sys-color-on-success-container);
   border-color: var(--md-sys-color-success);
