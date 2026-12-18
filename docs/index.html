@@ -1,0 +1,798 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Meet Minder — Trợ lý Cuộc họp Đa ngôn ngữ &amp; tạo Biên bản cuộc họp tự động</title>
+  <meta
+    name="description"
+    content="Meet Minder là ứng dụng macOS ưu tiên quyền riêng tư: thu âm đồng thời cuộc họp và micro, phiên dịch giọng nói theo thời gian thực, ghi chú Obsidian (CodeMirror 6) và tự động tạo biên bản cuộc họp."
+  >
+  <meta property="og:title" content="Meet Minder — Trợ lý Cuộc họp Đa ngôn ngữ &amp; tạo Biên bản cuộc họp tự động">
+  <meta
+    property="og:description"
+    content="Phiên dịch giọng nói theo thời gian thực, ghi chú Markdown phong cách Obsidian và tự động tạo biên bản cuộc họp lưu 100% trên máy tính của bạn."
+  >
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="assets/banner.png">
+  <link rel="icon" type="image/png" href="assets/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap"
+    rel="stylesheet"
+  >
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Chuyển tới nội dung chính</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#top">
+        <img class="brand-logo" src="assets/logo.png" alt="Logo Meet Minder" width="36" height="36">
+        <span>Meet Minder</span>
+        <span class="version-pill" data-latest-version>v1.0.49</span>
+      </a>
+
+      <nav aria-label="Điều hướng chính">
+        <ul class="nav-links" id="primaryNav">
+          <li><a href="#privacy">Bảo mật</a></li>
+          <li><a href="#showcase">Giao diện</a></li>
+          <li><a href="#features">Tính năng</a></li>
+          <li><a href="#engines">Công cụ AI</a></li>
+          <li><a href="#install">Cài đặt</a></li>
+          <li><a href="#shortcuts">Phím tắt</a></li>
+          <li><a href="privacy.html">Quyền riêng tư</a></li>
+        </ul>
+      </nav>
+
+      <div class="header-actions">
+        <a
+          class="btn btn-primary btn-sm"
+          href="https://github.com/tuyennq1001/meetminder/releases/latest"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Tải macOS
+        </a>
+        <button
+          type="button"
+          class="menu-toggle"
+          id="menuToggle"
+          aria-expanded="false"
+          aria-controls="primaryNav"
+          aria-label="Mở menu điều hướng"
+        >
+          ☰
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <!-- Hero -->
+    <section class="hero" id="top">
+      <div class="container">
+        <div class="eyebrow">
+          <span class="eyebrow-dot" aria-hidden="true"></span>
+          <span>Lưu trữ 100% trên máy • macOS Apple Silicon (M1–M4) • Mã nguồn mở MIT</span>
+        </div>
+
+        <h1>Trợ lý Cuộc họp Đa ngôn ngữ &amp; tạo Biên bản cuộc họp tự động</h1>
+
+        <p class="hero-subtitle">
+          <strong>Meet Minder</strong> thu âm đồng thời âm thanh cuộc họp trên máy và micro của bạn, phiên dịch giọng nói theo thời gian thực với độ trễ cực thấp,
+          hỗ trợ ghi chú Markdown theo phong cách Obsidian (CodeMirror 6) và tự động tổng hợp biên bản cuộc họp chuyên nghiệp — mọi dữ liệu đều được lưu trọn trên máy của bạn.
+        </p>
+
+        <div class="hero-cta">
+          <a
+            id="primaryDownloadBtn"
+            class="btn btn-primary"
+            href="https://github.com/tuyennq1001/meetminder/releases/download/v1.0.49/Meet.Minder_1.0.49_aarch64.dmg"
+          >
+            ⬇ Tải Meet Minder <span data-latest-version>v1.0.49</span> (.dmg)
+          </a>
+          <a
+            class="btn btn-secondary"
+            href="https://github.com/tuyennq1001/meetminder"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Xem mã nguồn trên GitHub
+          </a>
+          <a
+            class="btn btn-secondary"
+            href="https://github.com/tuyennq1001/meetminder/releases/latest"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Trang GitHub Releases
+          </a>
+        </div>
+
+        <div class="install-box" aria-label="Lệnh cài đặt nhanh trên macOS Terminal">
+          <code id="installCommand">curl -fsSL https://raw.githubusercontent.com/tuyennq1001/meetminder/main/install.sh | bash</code>
+          <button type="button" class="btn btn-secondary btn-sm" id="copyInstallBtn">
+            Sao chép lệnh
+          </button>
+        </div>
+        <p class="install-note">
+          Gói cài đặt hiện tại: <code id="latestDmgName">Meet.Minder_1.0.49_aarch64.dmg</code> (dành riêng cho Mac dùng chip Apple Silicon M1 / M2 / M3 / M4, từ macOS 13.0 trở lên).
+        </p>
+
+        <div class="hero-banner-frame">
+          <img
+            src="assets/banner.png"
+            alt="Ảnh giới thiệu Meet Minder — Phiên dịch thời gian thực, ghi chú Markdown và biên bản AI"
+          >
+        </div>
+
+        <div class="badge-strip" aria-label="Công nghệ cốt lõi">
+          <span class="tech-pill">Tauri v2</span>
+          <span class="tech-pill">Rust 2021 + Tokio</span>
+          <span class="tech-pill">CodeMirror 6</span>
+          <span class="tech-pill">ScreenCaptureKit</span>
+          <span class="tech-pill">Local MLX (Whisper + Gemma)</span>
+          <span class="tech-pill">Giao diện 3 ngôn ngữ: VI • EN • JA</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Trust & Privacy -->
+    <section class="section" id="privacy">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-tag">Cam kết Quyền riêng tư</span>
+          <h2>Dữ liệu cuộc họp thuộc về riêng bạn</h2>
+          <p>
+            Thiết kế chuyên biệt cho các buổi họp kỹ thuật, trao đổi với khách hàng và thảo luận nội bộ cần mức độ bảo mật cao.
+          </p>
+        </div>
+
+        <div class="trust-grid">
+          <article class="card">
+            <div class="card-icon" aria-hidden="true">🛡️</div>
+            <h3>Không máy chủ trung gian</h3>
+            <p>
+              Ứng dụng kết nối thẳng từ máy bạn tới nhà cung cấp AI qua WebSocket / HTTPS, không đi qua bất kỳ máy chủ trung gian nào để chuyển tiếp hay lưu lại dữ liệu.
+            </p>
+          </article>
+
+          <article class="card">
+            <div class="card-icon" aria-hidden="true">💾</div>
+            <h3>Lưu trữ 100% trên máy</h3>
+            <p>
+              Toàn bộ file ghi âm (<code>.wav</code>), nội dung phiên dịch, ghi chú cá nhân (<code>.md</code>) và biên bản họp đều được lưu ngay trên ổ cứng máy tính của bạn.
+            </p>
+          </article>
+
+          <article class="card">
+            <div class="card-icon" aria-hidden="true">🚫</div>
+            <h3>Không theo dõi người dùng</h3>
+            <p>
+              Không gắn mã theo dõi hành vi, không thu thập dữ liệu phân tích và không tự ý gửi nhật ký sử dụng ra bên ngoài.
+            </p>
+          </article>
+
+          <article class="card">
+            <div class="card-icon" aria-hidden="true">🔐</div>
+            <h3>Bảo vệ API Key &amp; Chạy ngoại tuyến</h3>
+            <p>
+              API Key do bạn tự nhập được lưu trong vùng lưu trữ bảo mật của hệ điều hành; hoặc chọn <strong>Local MLX</strong> để xử lý hoàn toàn ngoại tuyến, không cần Internet.
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive Screenshot Showcase -->
+    <section class="section" id="showcase">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-tag">Giao diện Thực tế</span>
+          <h2>Trải nghiệm từ lúc họp đến khi lưu biên bản</h2>
+          <p>
+            Chọn từng mục bên dưới để xem màn hình thực tế của Meet Minder. Nhấn vào ảnh để phóng to toàn màn hình.
+          </p>
+        </div>
+
+        <div class="showcase-shell">
+          <div class="tab-bar" role="tablist" aria-label="Các màn hình chính của Meet Minder">
+            <button type="button" class="tab-btn" role="tab" aria-selected="true" data-showcase-tab="0">
+              Phiên dịch Trực tiếp
+            </button>
+            <button type="button" class="tab-btn" role="tab" aria-selected="false" tabindex="-1" data-showcase-tab="1">
+              Biên bản AI
+            </button>
+            <button type="button" class="tab-btn" role="tab" aria-selected="false" tabindex="-1" data-showcase-tab="2">
+              Ghi chú Obsidian
+            </button>
+            <button type="button" class="tab-btn" role="tab" aria-selected="false" tabindex="-1" data-showcase-tab="3">
+              Lời thoại &amp; Âm thanh
+            </button>
+            <button type="button" class="tab-btn" role="tab" aria-selected="false" tabindex="-1" data-showcase-tab="4">
+              Quản lý &amp; Tìm kiếm
+            </button>
+            <button type="button" class="tab-btn" role="tab" aria-selected="false" tabindex="-1" data-showcase-tab="5">
+              Sao lưu qua Git
+            </button>
+          </div>
+
+          <div class="showcase-stage">
+            <button
+              type="button"
+              class="showcase-image-btn"
+              id="showcaseOpenBtn"
+              aria-label="Phóng to ảnh minh họa màn hình đang chọn"
+            >
+              <img
+                id="showcaseImage"
+                src="user_manual/meetminder_live.png"
+                alt="Màn hình phiên dịch trực tiếp theo thời gian thực của Meet Minder"
+              >
+              <span class="zoom-hint" aria-hidden="true">🔍 Phóng to</span>
+            </button>
+
+            <div class="showcase-info">
+              <h3 id="showcaseTitle">Phiên dịch song ngữ theo thời gian thực</h3>
+              <p id="showcaseDesc">
+                Thu đồng thời tiếng từ loa cuộc họp và giọng nói từ micro của bạn, hiển thị câu gốc và bản dịch gần như ngay lập tức.
+              </p>
+              <ul class="bullet-list" id="showcaseBullets">
+                <li>
+                  <span class="bullet-check" aria-hidden="true">✓</span>
+                  <span>Chuyển nguồn thu linh hoạt: chỉ thu loa máy, chỉ thu micro, hoặc kết hợp cả hai (mặc định).</span>
+                </li>
+                <li>
+                  <span class="bullet-check" aria-hidden="true">✓</span>
+                  <span>Chọn dịch trực tiếp từng câu (Gemini 4 Live Translate) hoặc gom tối đa 6 câu để dịch liền mạch theo ngữ cảnh.</span>
+                </li>
+                <li>
+                  <span class="bullet-check" aria-hidden="true">✓</span>
+                  <span>Từ điển thuật ngữ dùng chung Việt ↔ Nhật giúp giữ chính xác tên riêng và từ chuyên ngành của dự án.</span>
+                </li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Core Features -->
+    <section class="section" id="features">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-tag">Tính năng Nổi bật</span>
+          <h2>Đầy đủ công cụ cho một cuộc họp hiệu quả</h2>
+          <p>
+            Từ lúc phiên dịch trực tiếp, ghi chú song song, đưa file ghi âm có sẵn vào xử lý cho tới lúc lưu trữ và sao lưu tự động qua Git.
+          </p>
+        </div>
+
+        <div class="features-grid">
+          <article class="card feature-card">
+            <div class="card-icon" aria-hidden="true">🎙️</div>
+            <h3>Thu âm kép &amp; Dịch thời gian thực</h3>
+            <p>
+              Thu âm trực tiếp từ Zoom, Google Meet, Microsoft Teams kết hợp giọng nói từ micro mà không cần cài thêm phần mềm ảo phức tạp.
+            </p>
+            <ul class="bullet-list">
+              <li><span class="bullet-check">✓</span><span>Dùng ScreenCaptureKit trên macOS 13+, chỉ thu tiếng (không quay màn hình).</span></li>
+              <li><span class="bullet-check">✓</span><span>Đổi nhanh nguồn thu bằng phím tắt <code>⌘ 1</code>, <code>⌘ 2</code>, <code>⌘ 3</code>.</span></li>
+            </ul>
+          </article>
+
+          <article class="card feature-card">
+            <div class="card-icon" aria-hidden="true">🗂️</div>
+            <h3>Quản lý trọn vẹn qua 3 thẻ</h3>
+            <p>
+              Mỗi cuộc họp được tổ chức gọn gàng thành 3 thẻ: <strong>Biên bản AI</strong>, <strong>Ghi chú Markdown</strong> và <strong>Lời thoại kèm trình phát âm thanh</strong>.
+            </p>
+            <ul class="bullet-list">
+              <li><span class="bullet-check">✓</span><span>Nhấn 1 lần để xuất gói <code>.zip</code> gồm file ghi âm gốc, <code>.txt</code>, <code>.srt</code> và biên bản <code>.md</code>.</span></li>
+              <li><span class="bullet-check">✓</span><span>Hỗ trợ xuất riêng file âm thanh và lưu tối đa 10 phiên bản chép lời.</span></li>
+            </ul>
+          </article>
+
+          <article class="card feature-card">
+            <div class="card-icon" aria-hidden="true">🎧</div>
+            <h3>Nhập file ghi âm có sẵn</h3>
+            <p>
+              Kéo thả file ghi âm từ điện thoại hoặc máy ghi âm để tự động chuyển thành văn bản, dịch và tạo biên bản họp chạy ngầm.
+            </p>
+            <ul class="bullet-list">
+              <li><span class="bullet-check">✓</span><span>Hỗ trợ <code>.mp3</code>, <code>.m4a</code>, <code>.wav</code>, <code>.aac</code>, <code>.ogg</code>, <code>.flac</code>.</span></li>
+              <li><span class="bullet-check">✓</span><span>Theo dõi tiến độ xử lý chạy ngầm và thông báo qua nút Lịch sử hoạt động.</span></li>
+            </ul>
+          </article>
+
+          <article class="card feature-card">
+            <div class="card-icon" aria-hidden="true">🔎</div>
+            <h3>Phân loại &amp; Tìm kiếm toàn văn</h3>
+            <p>
+              Quản lý danh sách Khách hàng, Dự án, Danh mục và Nhãn ngay trong Cài đặt, tách biệt rõ ràng giữa Công việc và Cá nhân.
+            </p>
+            <ul class="bullet-list">
+              <li><span class="bullet-check">✓</span><span>Tìm kiếm nhanh qua tiêu đề cuộc họp, nội dung hội thoại và ghi chú.</span></li>
+              <li><span class="bullet-check">✓</span><span>Lọc theo phạm vi Công việc / Cá nhân / Tất cả.</span></li>
+            </ul>
+          </article>
+
+          <article class="card feature-card">
+            <div class="card-icon" aria-hidden="true">📝</div>
+            <h3>Mẫu Biên bản tùy biến</h3>
+            <p>
+              Tùy chỉnh sẵn mẫu yêu cầu (Prompt) cho từng loại cuộc họp để AI tạo biên bản đúng cấu trúc mà nhóm bạn mong muốn.
+            </p>
+            <ul class="bullet-list">
+              <li><span class="bullet-check">✓</span><span>Phù hợp cho họp đầu ngày, rà soát kỹ thuật, trao đổi khách hàng, 1-on-1.</span></li>
+              <li><span class="bullet-check">✓</span><span>Xuất biên bản bằng Tiếng Việt, English hoặc 日本語.</span></li>
+            </ul>
+          </article>
+
+          <article class="card feature-card">
+            <div class="card-icon" aria-hidden="true">🔄</div>
+            <h3>Sao lưu Git &amp; Giao diện đa ngôn ngữ</h3>
+            <p>
+              Tự động lưu phiên bản khi kết thúc họp (<code>⌘ T</code>) và đẩy định kỳ lên kho Git riêng tư của bạn; giao diện hỗ trợ đầy đủ 3 ngôn ngữ.
+            </p>
+            <ul class="bullet-list">
+              <li><span class="bullet-check">✓</span><span>Xem trực tiếp 5 lần đẩy dữ liệu gần nhất và mã commit ngay trong Cài đặt.</span></li>
+              <li><span class="bullet-check">✓</span><span>Hỗ trợ giao diện Tiếng Việt, English và 日本語.</span></li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- AI Engines Comparison -->
+    <section class="section" id="engines">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-tag">Hệ sinh thái AI linh hoạt</span>
+          <h2>5 Công cụ Dịch thuật &amp; Nhận diện Giọng nói</h2>
+          <p>
+            Tự do chọn nhà cung cấp phù hợp nhất cho từng cuộc họp: từ gói miễn phí của Google AI Studio đến xử lý hoàn toàn ngoại tuyến ngay trên Apple Silicon.
+          </p>
+        </div>
+
+        <div class="engine-highlights">
+          <article class="card">
+            <span class="engine-tier">🥇 KHUYÊN DÙNG HÀNG ĐẦU</span>
+            <h3>Google Gemini Live API</h3>
+            <p>
+              Dùng miễn phí với hạn mức rộng rãi (Free Tier) từ Google AI Studio. Hỗ trợ dịch trực tiếp bằng <strong>Gemini 4 Live Translate</strong> hoặc gom tối đa 6 câu để dịch bằng <strong>Gemini 4 Hydrogen</strong>, <strong>Gemini 3.8 Flash</strong>, <strong>Gemini Flash Latest</strong>, kèm từ điển thuật ngữ Việt ↔ Nhật dùng chung.
+            </p>
+          </article>
+
+          <article class="card">
+            <span class="engine-tier">🥈 NGOẠI TUYẾN 100%</span>
+            <h3>Local MLX Pipeline</h3>
+            <p>
+              Chạy hoàn toàn trên Neural Engine và GPU của chip Apple Silicon (Whisper + Gemma). Không kết nối Internet, miễn phí vĩnh viễn — phù hợp cho cuộc họp bảo mật cao hoặc nơi không có Wi-Fi.
+            </p>
+          </article>
+
+          <article class="card">
+            <span class="engine-tier">🥉 DỊCH VỤ CLOUD CHUYÊN BIỆT</span>
+            <h3>Soniox • OpenAI • Qwen</h3>
+            <p>
+              Linh hoạt chuyển sang <strong>Soniox STT (<code>stt-rt-v5</code>)</strong> (~$0.12/giờ, nhận diện rất chuẩn tiếng Nhật và phân biệt từng người nói), <strong>OpenAI Realtime</strong> hoặc <strong>Qwen LiveTranslate Flash</strong>.
+            </p>
+          </article>
+        </div>
+
+        <div class="filter-toolbar" aria-label="Bộ lọc bảng so sánh công cụ AI">
+          <div class="filter-pills" role="group" aria-label="Lọc công cụ AI">
+            <button type="button" class="filter-pill" data-engine-filter="all" aria-pressed="true">Tất cả (5)</button>
+            <button type="button" class="filter-pill" data-engine-filter="free" aria-pressed="false">Miễn phí</button>
+            <button type="button" class="filter-pill" data-engine-filter="offline" aria-pressed="false">Chạy ngoại tuyến</button>
+            <button type="button" class="filter-pill" data-engine-filter="minutes" aria-pressed="false">Hỗ trợ Biên bản AI</button>
+          </div>
+          <div class="filter-meta">
+            <span id="engineCount">Hiển thị 5/5 công cụ AI</span>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <caption class="skip-link">Bảng so sánh các công cụ AI được hỗ trợ trong Meet Minder</caption>
+            <thead>
+              <tr>
+                <th scope="col">Công cụ AI</th>
+                <th scope="col">Chi phí tham khảo</th>
+                <th scope="col">Độ trễ</th>
+                <th scope="col">Chạy ngoại tuyến</th>
+                <th scope="col">Tạo biên bản AI</th>
+                <th scope="col">Điểm nổi bật &amp; Quyền riêng tư</th>
+              </tr>
+            </thead>
+            <tbody id="engineTableBody">
+              <tr data-tags="free minutes">
+                <td><strong>🌟 Google Gemini Live</strong></td>
+                <td><span class="pill-good">Miễn phí (Free Tier)</span></td>
+                <td>Cực thấp (~1–2s)</td>
+                <td>Cần Internet</td>
+                <td><span class="pill-accent">Xuất sắc (tích hợp sẵn)</span></td>
+                <td>Kết nối trực tiếp tới Google; hỗ trợ dịch từng câu hoặc gom 6 câu và từ điển thuật ngữ Việt ↔ Nhật.</td>
+              </tr>
+              <tr data-tags="free offline minutes">
+                <td><strong>🖥️ Local MLX</strong></td>
+                <td><span class="pill-good">Miễn phí 100%</span></td>
+                <td>Thấp (~2–3s)</td>
+                <td><span class="pill-good">100% Ngoại tuyến</span></td>
+                <td>Cơ bản</td>
+                <td>Chạy hoàn toàn trên chip Apple Silicon (M1–M4); không gửi bất kỳ dữ liệu nào ra Internet.</td>
+              </tr>
+              <tr data-tags="minutes">
+                <td><strong>☁️ Soniox STT (v5)</strong></td>
+                <td>Rất rẻ (~$0.12/giờ)</td>
+                <td>Siêu thấp (&lt;1s)</td>
+                <td>Cần Internet</td>
+                <td>Hỗ trợ qua Gemini</td>
+                <td>Nhận diện rất chuẩn tiếng Nhật → Tiếng Việt/Anh, hỗ trợ phân biệt từng người nói.</td>
+              </tr>
+              <tr data-tags="minutes">
+                <td><strong>⚡ OpenAI Realtime</strong></td>
+                <td>Cao (~$4.00/giờ)</td>
+                <td>Thấp (~1–2s)</td>
+                <td>Cần Internet</td>
+                <td>Tốt</td>
+                <td>Kết nối trực tiếp tới OpenAI để dịch hội thoại tự nhiên theo thời gian thực.</td>
+              </tr>
+              <tr data-tags="free">
+                <td><strong>🌏 Qwen LiveTranslate</strong></td>
+                <td>Miễn phí bản thử nghiệm</td>
+                <td>Siêu thấp (~1s)</td>
+                <td>Cần Internet</td>
+                <td>Không hỗ trợ</td>
+                <td>Dịch phụ đề tốc độ cao hơn 60 ngôn ngữ qua Alibaba DashScope.</td>
+              </tr>
+              <tr id="engineEmptyRow" hidden>
+                <td colspan="6" class="empty-row">
+                  Không có công cụ AI nào khớp bộ lọc.
+                  <button type="button" class="btn btn-secondary btn-sm" id="engineResetBtn">Xóa bộ lọc</button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Installation Guide -->
+    <section class="section" id="install">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-tag">Hướng dẫn Bắt đầu Nhanh</span>
+          <h2>Cài đặt &amp; sử dụng trên macOS trong 2 phút</h2>
+          <p>
+            Yêu cầu: macOS 13.0 (Ventura) trở lên trên máy Mac dùng chip Apple Silicon (M1 / M2 / M3 / M4).
+          </p>
+        </div>
+
+        <div class="steps-grid">
+          <article class="card">
+            <span class="step-num">1</span>
+            <h3>Cài đặt ứng dụng</h3>
+            <p>
+              Chạy lệnh Terminal ở đầu trang hoặc tải file <code>.dmg</code> đã ký từ GitHub Releases, mở file rồi kéo <strong>Meet Minder</strong> vào thư mục <strong>Applications</strong>.
+            </p>
+          </article>
+
+          <article class="card">
+            <span class="step-num">2</span>
+            <h3>Cấp quyền âm thanh</h3>
+            <p>
+              Bật quyền <strong>Screen &amp; System Audio Recording</strong> (chỉ dùng ScreenCaptureKit để thu tiếng loa máy, không quay màn hình) và bấm cho phép <strong>Microphone</strong> khi nhấn Start lần đầu.
+            </p>
+          </article>
+
+          <article class="card">
+            <span class="step-num">3</span>
+            <h3>Chọn AI &amp; Bắt đầu họp</h3>
+            <p>
+              Mở Cài đặt (<code>⌘ ,</code>) để dán API Key miễn phí từ Google AI Studio (mất khoảng 30 giây) hoặc tải gói mô hình <strong>Local MLX</strong> (~5 GB) để họp ngoại tuyến hoàn toàn.
+            </p>
+          </article>
+        </div>
+
+        <div class="callout">
+          <strong>Mẹo lấy API Key Google Gemini miễn phí:</strong>
+          Truy cập <a href="https://aistudio.google.com" target="_blank" rel="noopener noreferrer">Google AI Studio</a>, đăng nhập tài khoản Google, nhấn <strong>Get API key → Create API key</strong>, dán vào mục <em>Engine &amp; Dịch thuật</em> rồi bấm <strong>Test</strong> để kiểm tra kết nối.
+        </div>
+      </div>
+    </section>
+
+    <!-- Keyboard Shortcuts -->
+    <section class="section" id="shortcuts">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-tag">Thao tác Nhanh</span>
+          <h2>Bảng phím tắt tiện ích</h2>
+          <p>
+            Điều khiển phiên họp, chọn nguồn thu âm và mở khung ghi chú ngay trên bàn phím.
+          </p>
+        </div>
+
+        <div class="filter-toolbar" aria-label="Tìm và lọc phím tắt">
+          <div class="filter-pills" role="group" aria-label="Nhóm phím tắt">
+            <button type="button" class="filter-pill" data-shortcut-filter="all" aria-pressed="true">Tất cả (14)</button>
+            <button type="button" class="filter-pill" data-shortcut-filter="session" aria-pressed="false">Phiên họp</button>
+            <button type="button" class="filter-pill" data-shortcut-filter="audio" aria-pressed="false">Nguồn âm thanh</button>
+            <button type="button" class="filter-pill" data-shortcut-filter="nav" aria-pressed="false">Điều hướng &amp; Cửa sổ</button>
+          </div>
+          <div class="filter-meta">
+            <input
+              type="search"
+              id="shortcutSearchInput"
+              class="search-input"
+              placeholder="Tìm phím tắt hoặc chức năng..."
+              aria-label="Tìm phím tắt hoặc chức năng"
+            >
+            <span id="shortcutCount">Hiển thị 14/14 phím tắt</span>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <caption class="skip-link">Danh sách phím tắt trên macOS và Windows của Meet Minder</caption>
+            <thead>
+              <tr>
+                <th scope="col">macOS</th>
+                <th scope="col">Windows</th>
+                <th scope="col">Chức năng thao tác</th>
+              </tr>
+            </thead>
+            <tbody id="shortcutTableBody">
+              <tr data-category="session">
+                <td><kbd>⌘</kbd> + <kbd>S</kbd></td>
+                <td><kbd>Ctrl</kbd> + <kbd>S</kbd></td>
+                <td><strong>Bắt đầu</strong> / <strong>Tạm dừng</strong> phiên dịch</td>
+              </tr>
+              <tr data-category="session">
+                <td><kbd>⌘</kbd> + <kbd>C</kbd></td>
+                <td><kbd>Ctrl</kbd> + <kbd>C</kbd></td>
+                <td><strong>Tiếp tục</strong> phiên dịch sau khi tạm dừng</td>
+              </tr>
+              <tr data-category="session">
+                <td><kbd>⌘</kbd> + <kbd>T</kbd></td>
+                <td><kbd>Ctrl</kbd> + <kbd>T</kbd></td>
+                <td><strong>Kết thúc cuộc họp &amp; Lưu toàn bộ dữ liệu</strong></td>
+              </tr>
+              <tr data-category="session">
+                <td><kbd>⌘</kbd> + <kbd>N</kbd></td>
+                <td><kbd>Ctrl</kbd> + <kbd>N</kbd></td>
+                <td><strong>Mở / Đóng khung Ghi chú nhanh</strong></td>
+              </tr>
+              <tr data-category="nav">
+                <td><kbd>⌘</kbd> + <kbd>L</kbd></td>
+                <td><kbd>Ctrl</kbd> + <kbd>L</kbd></td>
+                <td>Chuyển sang màn hình <strong>Họp trực tiếp</strong></td>
+              </tr>
+              <tr data-category="nav">
+                <td><kbd>⌘</kbd> + <kbd>O</kbd></td>
+                <td><kbd>Ctrl</kbd> + <kbd>O</kbd></td>
+                <td>Chuyển sang <strong>Danh sách cuộc họp đã lưu</strong></td>
+              </tr>
+              <tr data-category="audio">
+                <td><kbd>⌘</kbd> + <kbd>1</kbd></td>
+                <td><kbd>Ctrl</kbd> + <kbd>1</kbd></td>
+                <td>Chỉ thu <strong>âm thanh phát ra từ máy (Loa)</strong></td>
+              </tr>
+              <tr data-category="audio">
+                <td><kbd>⌘</kbd> + <kbd>2</kbd></td>
+                <td><kbd>Ctrl</kbd> + <kbd>2</kbd></td>
+                <td>Chỉ thu giọng nói từ <strong>Micro</strong></td>
+              </tr>
+              <tr data-category="audio">
+                <td><kbd>⌘</kbd> + <kbd>3</kbd></td>
+                <td><kbd>Ctrl</kbd> + <kbd>3</kbd></td>
+                <td>Thu cả <strong>âm thanh máy và Micro (Mặc định)</strong></td>
+              </tr>
+              <tr data-category="nav">
+                <td><kbd>⌘</kbd> + <kbd>,</kbd></td>
+                <td><kbd>Ctrl</kbd> + <kbd>,</kbd></td>
+                <td><strong>Mở Cửa sổ Cài đặt</strong></td>
+              </tr>
+              <tr data-category="nav">
+                <td><kbd>⌘</kbd> + <kbd>P</kbd></td>
+                <td><kbd>Ctrl</kbd> + <kbd>P</kbd></td>
+                <td>Ghim cửa sổ luôn nổi trên cùng (hoặc tạm dừng khi đang chạy)</td>
+              </tr>
+              <tr data-category="nav">
+                <td><kbd>⌘</kbd> + <kbd>M</kbd></td>
+                <td><kbd>Ctrl</kbd> + <kbd>M</kbd></td>
+                <td>Thu nhỏ cửa sổ</td>
+              </tr>
+              <tr data-category="nav">
+                <td><kbd>?</kbd></td>
+                <td><kbd>?</kbd></td>
+                <td>Mở bảng tra cứu phím tắt nhanh</td>
+              </tr>
+              <tr data-category="nav">
+                <td><kbd>Esc</kbd></td>
+                <td><kbd>Esc</kbd></td>
+                <td>Đóng hộp thoại / Thoát cài đặt / Quay về màn hình họp trực tiếp</td>
+              </tr>
+              <tr id="shortcutEmptyRow" hidden>
+                <td colspan="3" class="empty-row">
+                  Không tìm thấy phím tắt phù hợp.
+                  <button type="button" class="btn btn-secondary btn-sm" id="shortcutResetBtn">Xóa bộ lọc</button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Changelog & Technical Architecture -->
+    <section class="section" id="changelog">
+      <div class="container">
+        <div class="split-grid">
+          <div>
+            <div class="section-header" style="text-align: left; margin: 0 0 22px;">
+              <span class="section-tag">Cập nhật Liên tục</span>
+              <h2>Điểm mới các phiên bản gần đây</h2>
+            </div>
+
+            <div class="changelog-list">
+              <article class="changelog-item">
+                <div class="changelog-head">
+                  <span class="changelog-ver">v1.0.49</span>
+                  <span class="changelog-date">2026-12-17</span>
+                </div>
+                <p>
+                  Sắp xếp lại cột thao tác trong danh sách cuộc họp (rộng 152px cho đủ 4 nút Phát, Xuất .zip, Sửa, Xóa) và hiển thị chú thích rõ ràng khi nút chưa dùng được.
+                </p>
+              </article>
+
+              <article class="changelog-item">
+                <div class="changelog-head">
+                  <span class="changelog-ver">v1.0.48</span>
+                  <span class="changelog-date">2026-12-17</span>
+                </div>
+                <p>
+                  Bổ sung nút <strong>Export .zip</strong> (gồm audio gốc, bản chép lời .txt/.srt và biên bản .md) cùng nút <strong>Export audio</strong> ngay trên thanh phát âm thanh.
+                </p>
+              </article>
+
+              <article class="changelog-item">
+                <div class="changelog-head">
+                  <span class="changelog-ver">v1.0.47</span>
+                  <span class="changelog-date">2026-12-17</span>
+                </div>
+                <p>
+                  Ra mắt nút chuông <strong>Lịch sử hoạt động</strong> lưu tới 50 tác vụ chạy ngầm và thông báo lỗi gần nhất qua các lần mở lại ứng dụng.
+                </p>
+              </article>
+
+              <article class="changelog-item">
+                <div class="changelog-head">
+                  <span class="changelog-ver">v1.0.40 – v1.0.45</span>
+                  <span class="changelog-date">12/2026</span>
+                </div>
+                <p>
+                  Nâng cấp Gemini Transcribe Live 1 &amp; Transcribe 1, thêm tùy chọn Gemini 4 Hydrogen / 3.8 Flash, hỗ trợ từ điển thuật ngữ Việt ↔ Nhật và tăng độ ổn định khi dịch trực tiếp.
+                </p>
+              </article>
+            </div>
+          </div>
+
+          <div>
+            <div class="section-header" style="text-align: left; margin: 0 0 22px;">
+              <span class="section-tag">Kiến trúc Kỹ thuật</span>
+              <h2>Nhẹ, an toàn &amp; tối ưu hiệu năng</h2>
+            </div>
+
+            <div class="arch-list">
+              <div class="arch-row">
+                <span>Nền tảng ứng dụng</span>
+                <span>Tauri v2 (nhẹ, tiết kiệm RAM, chạy trong sandbox)</span>
+              </div>
+              <div class="arch-row">
+                <span>Xử lý lõi (Backend)</span>
+                <span>Rust 2021 + Tokio bất đồng bộ</span>
+              </div>
+              <div class="arch-row">
+                <span>Giao diện (Frontend)</span>
+                <span>Vanilla ES Modules + Material You Dark Theme</span>
+              </div>
+              <div class="arch-row">
+                <span>Trình soạn thảo</span>
+                <span>CodeMirror 6 &amp; bộ phân tích Markdown Lezer</span>
+              </div>
+              <div class="arch-row">
+                <span>Thu âm hệ thống</span>
+                <span>ScreenCaptureKit (macOS 13+) / WASAPI (Win)</span>
+              </div>
+              <div class="arch-row">
+                <span>Thu âm Micro</span>
+                <span><code>cpal</code> đa nền tảng (CoreAudio / WASAPI)</span>
+              </div>
+              <div class="arch-row">
+                <span>Định dạng lưu trữ</span>
+                <span>Markdown (<code>.md</code>), JSON, WAV PCM 16-bit</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Bottom CTA -->
+    <section class="section">
+      <div class="container">
+        <div class="cta-box">
+          <h2>Sẵn sàng cho cuộc họp đa ngôn ngữ tiếp theo?</h2>
+          <p>
+            Tải miễn phí Meet Minder ngay hôm nay. Mã nguồn mở theo giấy phép MIT, hỗ trợ tự động kiểm tra cập nhật an toàn trên macOS.
+          </p>
+          <div class="hero-cta" style="margin-bottom: 0;">
+            <a
+              class="btn btn-primary"
+              href="https://github.com/tuyennq1001/meetminder/releases/latest"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              ⬇ Tải bản phát hành mới nhất
+            </a>
+            <a
+              class="btn btn-secondary"
+              href="https://github.com/tuyennq1001/meetminder/blob/main/docs/installation_guide_vi.md"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Đọc hướng dẫn chi tiết
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <strong>Meet Minder</strong> — Phát triển bởi <strong>Terry</strong>
+        (<a href="mailto:tuyen@relipasoft.com">tuyen@relipasoft.com</a>) • Giấy phép MIT
+      </div>
+      <div class="footer-links">
+        <a href="privacy.html">Chính sách Quyền riêng tư</a>
+        <a href="https://github.com/tuyennq1001/meetminder" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/tuyennq1001/meetminder/releases" target="_blank" rel="noopener noreferrer">Releases</a>
+        <a href="https://github.com/tuyennq1001/meetminder/issues" target="_blank" rel="noopener noreferrer">Báo lỗi</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Lightbox Modal -->
+  <div
+    class="lightbox"
+    id="lightboxModal"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="lightboxTitle"
+    hidden
+  >
+    <div class="lightbox-dialog">
+      <div class="lightbox-head">
+        <span class="lightbox-title" id="lightboxTitle">Xem ảnh</span>
+        <div class="lightbox-actions">
+          <button type="button" class="icon-btn" id="lightboxPrevBtn" aria-label="Ảnh trước">← Trước</button>
+          <button type="button" class="icon-btn" id="lightboxNextBtn" aria-label="Ảnh tiếp theo">Sau →</button>
+          <button type="button" class="icon-btn" id="lightboxCloseBtn" aria-label="Đóng cửa sổ xem ảnh">Đóng (Esc)</button>
+        </div>
+      </div>
+      <div class="lightbox-body">
+        <img id="lightboxImg" src="" alt="">
+      </div>
+    </div>
+  </div>
+
+  <script src="site.js" defer></script>
+</body>
+</html>
